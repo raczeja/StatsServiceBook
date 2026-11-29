@@ -2754,6 +2754,30 @@ _me_no_merge="$(jq -rn --arg month "2026-06" --arg merge "" \
      | group_by("\(.firstname)|\(.lastname)") | length' "$TMP/me_merge.ndjson")"
 assert_eq "$S" "empty-merge-three-groups"  "$_me_no_merge" "3"
 
+# ── club-virtual-ride-filter ──────────────────────────────────────────────────
+# A Ride sport filter includes Strava's distinct VirtualRide type, but a
+# VirtualRide filter remains specific to virtual activities.
+S="club-virtual-ride-filter"
+
+printf '%s\n' \
+    '{"sport_type":"Ride"}' \
+    '{"sport_type":"VirtualRide"}' \
+    '{"sport_type":"Run"}' \
+    > "$TMP/club_sports.ndjson"
+
+_ride_filter="$(jq -rn --arg merge "" --arg sport "ride" \
+    "$JQ_MERGE_FUNC"'[inputs | select(matches_sport($sport)) | .sport_type]' \
+    "$TMP/club_sports.ndjson")"
+assert_eq "$S" "ride-filter-includes-virtual-ride" \
+    "$(printf '%s' "$_ride_filter" | jq 'length')" "2"
+assert_eq "$S" "ride-filter-retains-virtual-type" \
+    "$(printf '%s' "$_ride_filter" | jq 'index("VirtualRide") != null')" "true"
+
+_virtual_filter="$(jq -rn --arg merge "" --arg sport "virtualride" \
+    "$JQ_MERGE_FUNC"'[inputs | select(matches_sport($sport))] | length' \
+    "$TMP/club_sports.ndjson")"
+assert_eq "$S" "virtual-ride-filter-remains-specific" "$_virtual_filter" "1"
+
 # ── athlete-id-grouping ───────────────────────────────────────────────────────
 # Verifies athleteKey + the athlete_id-aware normArr in strava-lib.sh: two people
 # who share a first name but have distinct athlete_ids are NEVER merged, blank

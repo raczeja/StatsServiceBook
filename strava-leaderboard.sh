@@ -855,7 +855,7 @@ while IFS= read -r club_id; do
         sport_type:     ($info.sport_type     // null)
       },
       activities: ([ .[]
-        | select( ($sport == "") or (((.sport_type // .type) // "") | ascii_downcase) == $sport )
+        | select(matches_sport($sport))
         | applyMerge
         | ( (.firstname // "" | ascii_downcase) + " " + (.lastname // "" | ascii_downcase) ) as $fn
         | select( ($excl | length) == 0 or ([$excl[] | select(. == $fn)] | length == 0) )
@@ -885,7 +885,7 @@ while IFS= read -r club_id; do
                 else split(",") | map(ascii_downcase | ltrimstr(" ") | rtrimstr(" ")) | map(select(. != ""))
                 end) as $excl |
     ( [ .[]
-        | select( ($sport == "") or (((.sport_type // .type) // "") | ascii_downcase) == $sport )
+        | select(matches_sport($sport))
         | applyMerge
         | ( (.firstname // "" | ascii_downcase) + " " + (.lastname // "" | ascii_downcase) ) as $fn
         | select( ($excl | length) == 0 or ([$excl[] | select(. == $fn)] | length == 0) )
