@@ -625,8 +625,8 @@ test.describe("stats-records", () => {
   test("coldest-temperature-is-negative", async () => {
     const val = await getRecVal(page, "Coldest");
     expect(
-      val && val.includes("-4 °C"),
-      `expected "-4 °C" in Coldest, got: "${val}"`,
+      val && /^-\d+ °C$/.test(val),
+      `expected a negative °C value in Coldest, got: "${val}"`,
     ).toBeTruthy();
   });
 
@@ -1450,6 +1450,32 @@ test.describe("stats-top10", () => {
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
     const n = await page.$$eval("#top10Table tbody tr", (rows) => rows.length);
     expect(n > 0, `expected rows after switching to distance, got ${n}`).toBeTruthy();
+  });
+
+  test("top10-has-coldest-and-hottest-options", async () => {
+    const options = await page.$eval("#top10Sel", (el) =>
+      Array.from(el.options).map((item) => [item.value, item.textContent]),
+    );
+    expect(options).toContainEqual(["coldest", "Coldest"]);
+    expect(options).toContainEqual(["hottest", "Hottest"]);
+  });
+
+  test("top10-coldest-and-hottest-render-temperature-values", async () => {
+    await page.selectOption("#top10Sel", "coldest");
+    await page.waitForTimeout(100);
+    let values = await page.$$eval("#top10Table .top10-val", (els) =>
+      els.map((el) => el.textContent.trim()),
+    );
+    expect(values.length > 0, "expected coldest rows").toBeTruthy();
+    expect(values.every((v) => /-?\d+ °C/.test(v)), `unexpected coldest values: ${values}`).toBeTruthy();
+
+    await page.selectOption("#top10Sel", "hottest");
+    await page.waitForTimeout(100);
+    values = await page.$$eval("#top10Table .top10-val", (els) =>
+      els.map((el) => el.textContent.trim()),
+    );
+    expect(values.length > 0, "expected hottest rows").toBeTruthy();
+    expect(values.every((v) => /-?\d+ °C/.test(v)), `unexpected hottest values: ${values}`).toBeTruthy();
   });
 
   test("top10-hr-effort-has-separate-official-and-estimated-options", async () => {

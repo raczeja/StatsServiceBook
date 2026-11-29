@@ -488,7 +488,13 @@ var TOP10_METRICS = [
   {id:'strava_effort', label:'Strava Relative Effort', fn:function(a){var effort=activityHrEffort(a);return effort&&effort.source==='Strava Relative Effort'?effort.score:0;},
    fmt:function(v){return fmtInt(Math.round(v))+' pts';}},
   {id:'hr_effort_est', label:'Estimated HR effort', fn:function(a){return estimatedActivityHrEffort(a)||0;},
-   fmt:function(v){return fmtInt(Math.round(v))+' pts (est.)';}}
+   fmt:function(v){return fmtInt(Math.round(v))+' pts (est.)';}},
+  {id:'coldest', label:'Coldest', sort:'asc',
+   fn:function(a){var t=a.average_temp;if(t==null||!isFinite(Number(t)))return null;return Number(t);},
+   fmt:function(v){return Math.round(v)+' °C';}},
+  {id:'hottest', label:'Hottest',
+   fn:function(a){var t=a.average_temp;if(t==null||!isFinite(Number(t)))return null;return Number(t);},
+   fmt:function(v){return Math.round(v)+' °C';}}
 ];
 var _top10Acts = [];
 var _top10Inited = false;
@@ -527,10 +533,12 @@ function _drawTop10(){
   } else {
     _top10Acts.forEach(function(a){
       var v=metric.fn(a);
-      if(v>0) scored.push({a:a,v:v});
+      if(v>0||(metric.id==='coldest'||metric.id==='hottest')&&v!=null) scored.push({a:a,v:v});
     });
   }
-  scored.sort(function(x,y){return y.v-x.v;});
+  scored.sort(metric.sort==='asc'
+    ?function(x,y){return x.v-y.v;}
+    :function(x,y){return y.v-x.v;});
   var rows=scored.slice(0,10);
   var countEl=document.getElementById('top10Count');
   if(countEl) countEl.textContent=rows.length||'10';
