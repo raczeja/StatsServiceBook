@@ -432,7 +432,8 @@ ensure_session_cookie() {
 # JQ_MERGE_FUNC — jq preamble shared by leaderboard and email scripts.
 # Requires --arg merge "$MERGE_ATHLETES" on the jq call.
 # Builds $mergeMap and defines applyMerge, which renames alias athletes to
-# their canonical name (e.g. Alias=Canonical pairs in STRAVA_MERGE_ATHLETES).
+# their canonical name (e.g. Alias=Canonical pairs in STRAVA_MERGE_ATHLETES),
+# plus matches_sport for including VirtualRide when filtering for Ride.
 JQ_MERGE_FUNC=$(cat <<'JQ'
 ($merge | if . == "" then {}
            else split(",") | map(split("=")) | map(select(length == 2))
@@ -447,6 +448,10 @@ def applyMerge:
       . + { firstname: (if $sp >= 0 then $c[0:$sp] else $c end),
             lastname:  (if $sp >= 0 then $c[$sp+1:] else "" end) }
     else . end;
+def matches_sport($sport):
+  ((.sport_type // .type // "") | ascii_downcase) as $activity_sport
+  | ($sport == "" or $activity_sport == $sport
+     or ($sport == "ride" and $activity_sport == "virtualride"));
 # athleteKey — stable per-athlete grouping key. Prefers the Strava athlete id
 # (scrape mode) so two people who share a first name are never merged; falls back
 # to first|last name only when no id is known (api-mode / pre-id rows).

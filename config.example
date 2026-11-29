@@ -49,7 +49,8 @@ STRAVA_CLUB_IDS="123456,123457"
 # Empty = UTC (original behaviour).
 #STRAVA_TZ=""
 
-# Filter to a single sport type (Run, Ride, Walk, Hike, ...). Empty = all.
+# Filter to a single sport type (Run, Ride, Walk, Hike, ...). Ride also includes
+# VirtualRide activities. Empty = all.
 STRAVA_SPORT_TYPE=""
 
 # Strava access tokens last ~6h. The cached token is reused until it's within
