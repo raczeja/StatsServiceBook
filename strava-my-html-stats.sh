@@ -377,6 +377,7 @@ function activityHrEffort(a){
 // ---- personal records -------------------------------------------------------
 function computeRecords(acts){
   var longest=null, longest_t=null, most_e=null, fastest=null, max_spd=null;
+  var coldest=null, hottest=null;
   var most_pow=null, most_kj=null, most_vam=null, most_steps=null, most_single_climb=null;
   var most_strava_effort=null, most_hr_effort=null;
   var weeks={}, months={}, months_count={}, dates={};
@@ -397,6 +398,14 @@ function computeRecords(acts){
     var mspd=(a.max_speed||0)*3.6;
     if(mspd>0&&(!max_spd||mspd>max_spd.spd))
       max_spd={spd:mspd,km:km,date:a.date,name:a.name,id:a.id};
+    var temp=a.average_temp;
+    if(temp!=null&&isFinite(Number(temp))){
+      temp=Number(temp);
+      if(!coldest||temp<coldest.temp)
+        coldest={temp:temp,km:km,date:a.date,name:a.name,id:a.id};
+      if(!hottest||temp>hottest.temp)
+        hottest={temp:temp,km:km,date:a.date,name:a.name,id:a.id};
+    }
     if(pow>0&&(!most_pow||pow>most_pow.pow))
       most_pow={pow:pow,km:km,s:s,date:a.date,name:a.name,id:a.id};
     if(kj>0&&(!most_kj||kj>most_kj.kj))
@@ -443,6 +452,7 @@ function computeRecords(acts){
   }
   return {
     longest:longest, longest_t:longest_t, most_e:most_e, fastest:fastest, max_spd:max_spd,
+    coldest:coldest, hottest:hottest,
     most_pow:most_pow, most_kj:most_kj, most_vam:most_vam, most_steps:most_steps,
     most_single_climb:most_single_climb, most_strava_effort:most_strava_effort,
     most_hr_effort:most_hr_effort,
@@ -1190,6 +1200,12 @@ function render(){
   if(rec.max_spd)
     ri.push(mkRec("Max speed", rec.max_spd.spd.toFixed(1)+" km/h",
                   rec.max_spd.date+"  "+fmtKmD(rec.max_spd.km)+" km\n"+rec.max_spd.name, _aLink(rec.max_spd.id)));
+  if(rec.coldest)
+    ri.push(mkRec("Coldest", Math.round(rec.coldest.temp)+" °C",
+                  rec.coldest.date+"  "+fmtKmD(rec.coldest.km)+" km\n"+rec.coldest.name, _aLink(rec.coldest.id)));
+  if(rec.hottest)
+    ri.push(mkRec("Hottest", Math.round(rec.hottest.temp)+" °C",
+                  rec.hottest.date+"  "+fmtKmD(rec.hottest.km)+" km\n"+rec.hottest.name, _aLink(rec.hottest.id)));
   if(rec.most_pow)
     ri.push(mkRec("Most power", Math.round(rec.most_pow.pow)+" W",
                   rec.most_pow.date+"  "+fmtKmD(rec.most_pow.km)+" km\n"+rec.most_pow.name, _aLink(rec.most_pow.id)));

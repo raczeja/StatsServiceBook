@@ -580,6 +580,8 @@ test.describe("stats-records", () => {
       "Most elevation",
       "Longest climb",
       "Fastest avg speed",
+      "Coldest",
+      "Hottest",
       "Best week",
       "Best month",
       "Most activities",
@@ -617,6 +619,22 @@ test.describe("stats-records", () => {
     expect(
       val && val.includes("km/h"),
       `expected "km/h" in Fastest avg speed, got: "${val}"`,
+    ).toBeTruthy();
+  });
+
+  test("coldest-temperature-is-negative", async () => {
+    const val = await getRecVal(page, "Coldest");
+    expect(
+      val && val.includes("-4 °C"),
+      `expected "-4 °C" in Coldest, got: "${val}"`,
+    ).toBeTruthy();
+  });
+
+  test("hottest-temperature-is-29c", async () => {
+    const val = await getRecVal(page, "Hottest");
+    expect(
+      val && val.includes("29 °C"),
+      `expected "29 °C" in Hottest, got: "${val}"`,
     ).toBeTruthy();
   });
 
