@@ -22,7 +22,7 @@ CRON_TIME_HS="${CRON_TIME_HS:-55 23 * * *}"         # healthsync:    daily at 23
 CRON_TIME_EMAIL="${CRON_TIME_EMAIL:-0 8 1 * *}"     # monthly email: 1st of each month at 08:00
 CRON_TIME_EMAIL_WEEKLY="${CRON_TIME_EMAIL_WEEKLY:-0 8 * * 1}" # weekly email:  every Monday at 08:00
 CRON_TIME_EMAIL_YEARLY="${CRON_TIME_EMAIL_YEARLY:-0 9 1 1 *}" # yearly email:  1 January at 09:00
-CRON_TIME_EMAIL_QUARTERLY="${CRON_TIME_EMAIL_QUARTERLY:-0 8 * * *}" # quarterly email: daily check at 08:00
+CRON_TIME_EMAIL_QUARTERLY="${CRON_TIME_EMAIL_QUARTERLY:-0 8 7 * *}" # quarterly email: check on the 7th at 08:00
 # POSIX TZ for Europe/Warsaw incl. DST (CET/CEST). Override with TZ_POSIX="" to skip.
 TZ_POSIX="${TZ_POSIX:-CET-1CEST,M3.5.0,M10.5.0/3}"
 
@@ -275,7 +275,7 @@ for _p in \
   grep -qxF "$_p" /etc/sysupgrade.conf || echo "$_p" >> /etc/sysupgrade.conf
 done
 
-echo "==> scheduling daily runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY', quarterly-email '$CRON_TIME_EMAIL_QUARTERLY'"
+echo "==> scheduling runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY', quarterly-email '$CRON_TIME_EMAIL_QUARTERLY'"
 CRON_LINE="$CRON_TIME $BIN_GUARD strava-leaderboard >> /var/log/strava-leaderboard.log 2>&1"
 CRON_LINE_ME="$CRON_TIME_ME $BIN_GUARD strava-my-activities >> /var/log/strava-my-activities.log 2>&1"
 CRON_LINE_HS="$CRON_TIME_HS $BIN_GUARD healthsync-activities >> /var/log/healthsync-activities.log 2>&1"
@@ -330,7 +330,7 @@ cat <<EOF
       STRAVA_EMAIL_TO         — monthly leaderboard recipients (comma-separated, sent 1st of month)
       STRAVA_EMAIL_WEEKLY_TO  — weekly leaderboard recipients  (comma-separated, sent every Monday)
       STRAVA_EMAIL_QUARTERLY_TO — monthly top-3 recipients (comma-separated, every 3 months from STRAVA_EMAIL_QUARTERLY_START_DATE)
-      STRAVA_EMAIL_QUARTERLY_START_DATE — first quarterly send date (YYYY-MM-01)
+      STRAVA_EMAIL_QUARTERLY_START_DATE — first quarterly send date (YYYY-MM-07)
       STRAVA_EMAIL_ALERTS_TO  — cron error alert recipients    (comma-separated)
       Test monthly email:  STRAVA_EMAIL_TEST_MONTH=YYYY-MM $BIN_EMAIL
       Test weekly email:   STRAVA_WEEKLY_TEST_MONTH=YYYY-MM $BIN_EMAIL_WEEKLY

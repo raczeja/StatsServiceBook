@@ -2790,6 +2790,37 @@ assert_eq "$S" "merged-athlete-distance" "$(printf '%s' "$_qtr_top" | jq '.[0].d
 assert_eq "$S" "third-place-distance" "$(printf '%s' "$_qtr_top" | jq '.[2].dist')" "25000"
 assert_eq "$S" "outside-month-excluded" "$(printf '%s' "$_qtr_top" | jq '[.[] | select(.name | startswith("Outside"))] | length')" "0"
 
+# ── quarterly-email-schedule ──────────────────────────────────────────────────
+# Mirrors the scheduled-send date and three-month anchor checks in the emailer.
+S="quarterly-email-schedule"
+_qtr_is_due() {
+    _qsd_today="$1"
+    _qsd_anchor="$2"
+    case "$_qsd_anchor" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-07) ;;
+        *) return 1 ;;
+    esac
+    [ "${_qsd_today##*-}" = "07" ] || return 1
+    _qsd_anchor_month="${_qsd_anchor%-07}"
+    _qsd_anchor_year="${_qsd_anchor%%-*}"
+    _qsd_anchor_mm="$(expr "${_qsd_anchor_month#*-}" + 0)"
+    _qsd_today_year="${_qsd_today%%-*}"
+    _qsd_today_month="${_qsd_today#*-}"
+    _qsd_today_month="${_qsd_today_month%%-*}"
+    _qsd_today_mm="$(expr "$_qsd_today_month" + 0)"
+    _qsd_month_delta=$((_qsd_today_year * 12 + _qsd_today_mm - _qsd_anchor_year * 12 - _qsd_anchor_mm))
+    [ "$_qsd_month_delta" -ge 0 ] && [ $((_qsd_month_delta % 3)) -eq 0 ]
+}
+_qtr_due_result() {
+    if _qtr_is_due "$1" "$2"; then printf yes; else printf no; fi
+}
+assert_eq "$S" "anchor-date-sends" "$(_qtr_due_result 2027-01-07 2027-01-07)" "yes"
+assert_eq "$S" "next-quarter-sends" "$(_qtr_due_result 2027-04-07 2027-01-07)" "yes"
+assert_eq "$S" "intervening-month-skips" "$(_qtr_due_result 2027-02-07 2027-01-07)" "no"
+assert_eq "$S" "wrong-day-skips" "$(_qtr_due_result 2027-04-06 2027-01-07)" "no"
+assert_eq "$S" "before-anchor-skips" "$(_qtr_due_result 2026-10-07 2027-01-07)" "no"
+assert_eq "$S" "old-anchor-format-skips" "$(_qtr_due_result 2027-01-07 2027-01-01)" "no"
+
 # ── club-virtual-ride-filter ──────────────────────────────────────────────────
 # A Ride sport filter includes Strava's distinct VirtualRide type, but a
 # VirtualRide filter remains specific to virtual activities.

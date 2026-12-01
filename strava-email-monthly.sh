@@ -153,15 +153,15 @@ elif [ "$_mode" = "quarterly" ]; then
         if [ "${STRAVA_EMAIL_QUARTERLY_TEST:-}" != "1" ]; then
             _anchor="${STRAVA_EMAIL_QUARTERLY_START_DATE:-}"
             case "$_anchor" in
-                [0-9][0-9][0-9][0-9]-[0-9][0-9]-01) ;;
+                [0-9][0-9][0-9][0-9]-[0-9][0-9]-07) ;;
                 *)
-                    log "STRAVA_EMAIL_QUARTERLY_START_DATE must be YYYY-MM-01 — skipping scheduled quarterly email"
+                    log "STRAVA_EMAIL_QUARTERLY_START_DATE must be YYYY-MM-07 — skipping scheduled quarterly email"
                     exit 0
                     ;;
             esac
-            _anchor_month="${_anchor%-01}"
+            _anchor_month="${_anchor%-07}"
             _valid_month_key "$_anchor_month" || die "invalid STRAVA_EMAIL_QUARTERLY_START_DATE: $_anchor"
-            if [ "${_today##*-}" != "01" ]; then
+            if [ "${_today##*-}" != "07" ]; then
                 log "not a quarterly send date — skipping"
                 exit 0
             fi

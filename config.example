@@ -183,10 +183,11 @@ STRAVA_KEEP_SNAPSHOTS="90"
 #STRAVA_EMAIL_YEARLY_TO="alice@example.com,bob@example.com"
 
 # Quarterly club top-three recipients — comma-separated, no spaces.
-# Sent every three months from the configured anchor date. The scheduled report
-# contains the previous three completed months; manual tests can select 1–120.
+# Sent on the 7th every three months from the configured anchor date. The
+# scheduled report contains the previous three completed months; manual tests
+# can select 1–120.
 #STRAVA_EMAIL_QUARTERLY_TO="alice@example.com,bob@example.com"
-#STRAVA_EMAIL_QUARTERLY_START_DATE="2027-01-01"
+#STRAVA_EMAIL_QUARTERLY_START_DATE="2027-01-07"
 
 # Cron error alert recipients — comma-separated, no spaces.
 # Receives an alert with the exit code and last 50 lines of output when any
