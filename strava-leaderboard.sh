@@ -7,7 +7,7 @@
 # activity), aggregates per-club leaderboards, and renders a static HTML dashboard
 # plus JSON into uhttpd's web root. The dashboard shows each club in its own
 # section and lets you pick a year and month (defaulting to the current ones) to
-# filter in the browser.
+# filter in the browser. A second page shows monthly top-three distance rankings.
 # Designed for low-RAM MIPS home routers running OpenWrt. Pure POSIX sh /
 # BusyBox; deps: curl + jq.
 #
@@ -954,7 +954,7 @@ fi
 # unchanged (so are the cookie-expiry metadata and the outputs on disk).
 _lb_rsig="$(printf '%s' "$(md5sum < "$STRAVA_LIBDIR/strava-leaderboard-html.sh")$(md5sum < "$STRAVA_LIBDIR/strava-offline.sh")$(md5sum < "$STRAVA_LIBDIR/strava-lib.sh")$_sc_meta" | md5sum | cut -d' ' -f1)"
 _lb_skip=0
-if [ "$_lb_changed" -eq 0 ] && [ -f "$WEB_DIR/index.html" ] && [ -f "$WEB_DIR/activities.json" ]    && [ "$(cat "$STATE_DIR/render.sig" 2>/dev/null)" = "$_lb_rsig" ]; then
+if [ "$_lb_changed" -eq 0 ] && [ -f "$WEB_DIR/index.html" ] && [ -f "$WEB_DIR/monthly.html" ] && [ -f "$WEB_DIR/activities.json" ]    && [ "$(cat "$STATE_DIR/render.sig" 2>/dev/null)" = "$_lb_rsig" ]; then
   _lb_skip=1
   log "no club changed and render scripts unchanged — skipping aggregation and render"
 fi

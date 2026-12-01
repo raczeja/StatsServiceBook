@@ -1,5 +1,5 @@
 # strava-leaderboard-html.sh — sourced by strava-leaderboard.sh.
-# Writes $WEB_DIR/index.html (club leaderboard page).
+# Writes $WEB_DIR/index.html and $WEB_DIR/monthly.html.
 # Quoted heredoc: nothing shell-expanded; all data flows through activities.json.
 
 # --- 6. Render the static HTML dashboard -----------------------------------
@@ -93,7 +93,7 @@ cat > "$WEB_DIR/index.html" <<'HTML'
 </head>
 <body>
 <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.25rem"><h1 style="margin:0">🏆 Club Leaderboard</h1><button id="theme-tog">🌙</button></div>
-<div class="nav"><a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a></div>
+<div class="nav"><a href="monthly.html">📅 Monthly top 3</a> <a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a></div>
 <div class="filters">
   <label>Year <select id="year"></select></label>
   <label>Month <select id="month"></select></label>
@@ -591,3 +591,142 @@ window.onDataChanged=function(){
 HTML
 
 log "wrote $WEB_DIR/index.html"
+
+# --- 7. Render monthly top-three page --------------------------------------
+cat > "$WEB_DIR/monthly.html" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;</script>
+<title>Monthly Club Top 3</title>
+<style>
+  :root{--bg:#fafafa;--surface:#fff;--surface-2:#f5f5f5;--text:#222;--text-2:#444;--text-3:#666;--border:#eee;--border-2:#ccc;--row-alt:#fafafa;--accent:#fc4c02}
+  @media(prefers-color-scheme:dark){:root{--bg:#121212;--surface:#1e1e1e;--surface-2:#252525;--text:#e0e0e0;--text-2:#b0b0b0;--text-3:#909090;--border:#2a2a2a;--border-2:#3a3a3a;--row-alt:#1a1a1a}}
+  [data-theme=light]{--bg:#fafafa;--surface:#fff;--surface-2:#f5f5f5;--text:#222;--text-2:#444;--text-3:#666;--border:#eee;--border-2:#ccc;--row-alt:#fafafa}
+  [data-theme=dark]{--bg:#121212;--surface:#1e1e1e;--surface-2:#252525;--text:#e0e0e0;--text-2:#b0b0b0;--text-3:#909090;--border:#2a2a2a;--border-2:#3a3a3a;--row-alt:#1a1a1a}
+  body{font-family:system-ui,Arial,sans-serif;margin:2rem auto;max-width:900px;padding:0 1rem;background:var(--bg);color:var(--text)}
+  h1{margin:0 0 .25rem}
+  h2{color:var(--accent);margin:1.5rem 0 .5rem}
+  h3{margin:.75rem 0 .35rem;font-size:1rem}
+  .meta{color:var(--text-3);font-size:.85rem;margin:.75rem 0 1rem}
+  .nav{margin:.75rem 0 1rem;display:flex;flex-wrap:wrap;gap:.4rem}
+  .nav a{padding:.4rem .75rem;background:var(--accent);color:#fff;text-decoration:none;border-radius:.4rem;font-size:.85rem;font-weight:600}
+  table{border-collapse:collapse;width:100%;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  th,td{padding:.5rem .75rem;text-align:left;border-bottom:1px solid var(--border)}
+  th{background:var(--accent);color:#fff}
+  tr:nth-child(even) td{background:var(--row-alt)}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .club{margin-bottom:2rem}
+  .club-heading{display:flex;align-items:center;gap:.5rem}
+  .club-heading img{width:1.6rem;height:1.6rem;border-radius:50%;object-fit:cover}
+  .month-block{margin:1rem 0 1.25rem}
+  .empty{color:var(--text-3);padding:.5rem 0}
+  .rank{font-weight:700;color:var(--accent)}
+  .error{color:#c62828}
+</style>
+<script src="offline.js"></script>
+</head>
+<body>
+<h1>📅 Monthly Club Top 3</h1>
+<div class="nav"><a href="index.html">🏆 Club leaderboard</a></div>
+<div class="meta" id="meta">Loading…</div>
+<main id="board"></main>
+<script>
+"use strict";
+var MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var meta=document.getElementById("meta");
+var board=document.getElementById("board");
+var DATA=null;
+
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];});}
+function fmtKm(m){
+  var k=Math.round((m||0)/100)/10;
+  var s=k>=1000?Math.round(k).toString():k.toFixed(1);
+  return s.replace(/\B(?=(\d{3})+(?!\d))/g," ");
+}
+function hasLetter(s){return !!(s&&s.replace(/[\s.,\-]/g,"").length>0);}
+function pickLastname(a,b){return hasLetter(a)?a:(hasLetter(b)?b:a);}
+function buildAthReg(acts){
+  var n2p={};
+  acts.forEach(function(a){
+    var pm=a.profile_medium||"",fn=a.firstname||"",ln=a.lastname||"";
+    if(!pm||!fn)return;
+    if(hasLetter(ln)&&!n2p[fn+"|"+ln])n2p[fn+"|"+ln]=pm;
+    if(!n2p[fn+"|"])n2p[fn+"|"]=pm;
+  });
+  return n2p;
+}
+function athKey(a,n2p){
+  if(a.athlete_id)return "id:"+a.athlete_id;
+  if(a.profile_medium)return a.profile_medium;
+  var fn=a.firstname||"",ln=a.lastname||"";
+  return n2p[hasLetter(ln)?fn+"|"+ln:fn+"|"]||fn+"|"+ln;
+}
+function monthWindow(now){
+  var months=[];
+  for(var i=0;i<12;i++){
+    var d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    var key=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);
+    months.push({key:key,label:MONTHS[d.getMonth()]+" "+d.getFullYear()});
+  }
+  return months;
+}
+function render(now){
+  if(!DATA)return;
+  var months=monthWindow(now||new Date());
+  var start=months[months.length-1].key;
+  var clubs=DATA.clubs||[];
+  var html="";
+  clubs.forEach(function(club){
+    var acts=club.activities||[];
+    var n2p=buildAthReg(acts);
+    var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
+    html+='<section class="club"><h2 class="club-heading">'+
+      (club.club&&club.club.profile_medium?'<img src="'+esc(club.club.profile_medium)+'" alt="">':"")+
+      esc(title)+'</h2>';
+    months.forEach(function(month){
+      var map={};
+      acts.forEach(function(a){
+        if(!a.date||a.date.slice(0,7)!==month.key)return;
+        var key=athKey(a,n2p);
+        if(!map[key])map[key]={firstname:a.firstname||"",lastname:a.lastname||"",distance:0,count:0};
+        else map[key].lastname=pickLastname(map[key].lastname,a.lastname||"");
+        map[key].distance+=Number(a.distance)||0;
+        map[key].count++;
+      });
+      var top=Object.keys(map).map(function(key){return map[key];})
+        .sort(function(a,b){return b.distance-a.distance||((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
+        .slice(0,3);
+      html+='<section class="month-block"><h3>'+esc(month.label)+'</h3>';
+      if(top.length){
+        html+='<table><thead><tr><th>Rank</th><th>Athlete</th><th>Distance</th><th>Activities</th></tr></thead><tbody>';
+        top.forEach(function(person,i){
+          html+='<tr><td class="rank">#'+(i+1)+'</td><td>'+esc(person.firstname+" "+person.lastname)+'</td>'+
+            '<td class="num">'+fmtKm(person.distance)+' km</td><td class="num">'+person.count+'</td></tr>';
+        });
+        html+='</tbody></table>';
+      }else html+='<p class="empty">No activities this month.</p>';
+      html+='</section>';
+    });
+    html+='</section>';
+  });
+  board.innerHTML=html;
+  meta.textContent="Top three athletes by total distance · Current month and prior 11 months · "+clubs.length+" club(s) · from "+start;
+}
+function loadData(){
+  return fetch("activities.json",{cache:"no-cache"})
+    .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+    .then(function(d){DATA=d;render();})
+    .catch(function(err){meta.className="meta error";meta.textContent="Failed to load activities.json ("+err.message+").";});
+}
+loadData();
+window.onDataChanged=loadData;
+</script>
+</body>
+</html>
+HTML
+
+log "wrote $WEB_DIR/monthly.html"

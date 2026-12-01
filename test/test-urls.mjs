@@ -5,6 +5,7 @@ export const BASE = `http://${HOST}:${PORT}/strava/me`;
 export const CGI = `http://${HOST}:${PORT}/cgi-bin`;
 export const URLS = {
   club: `http://${HOST}:${PORT}/strava/index.html`,
+  clubMonthly: `http://${HOST}:${PORT}/strava/monthly.html`,
   dash: `${BASE}/index.html`,
   stats: `${BASE}/stats.html`,
   heatmap: `${BASE}/heatmap.html`,

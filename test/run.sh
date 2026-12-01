@@ -25,6 +25,7 @@ mkdir -p "$WEB/details" "$WEB/gpx" "$CLUB_WEB" /www/cgi-bin /data
 # Extract each page from its helper script's <<'HTML' heredoc.
 awk '/^cat > "\$WEB_DIR\/index\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "$DASHBOARD" > "$WEB/index.html"
 awk '/^cat > "\$WEB_DIR\/index\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "$CLUB"      > "$CLUB_WEB/index.html"
+awk '/^cat > "\$WEB_DIR\/monthly\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$CLUB"      > "$CLUB_WEB/monthly.html"
 awk '/^cat > "\$WEB_DIR\/activity\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$DETAIL"    > "$WEB/activity.html"
 awk '/^cat > "\$WEB_DIR\/stats\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "$STATS"     > "$WEB/stats.html"
 awk '/^cat > "\$WEB_DIR\/heatmap\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$HEATMAP" > "$WEB/heatmap.html"

@@ -277,12 +277,74 @@ test.describe("club-dashboard", () => {
     }
   });
 
+  test("monthly-top-three-link-accessible", async () => {
+    const href = await page.getAttribute('.nav a[href="monthly.html"]', "href");
+    expect(href).toBe("monthly.html");
+    expect(await page.evaluate(async (url) => (await fetch(url)).status, href)).toBe(200);
+  });
+
   test("fmtKm-thousand-separator", async () => {
     // Club leaderboard fmtKm uses narrow no-break space (U+202F) as thousands separator.
     const formatted = await page.evaluate(() => fmtKm(1234567));
     const stripped = [...formatted].map((c) => c.charCodeAt(0) === 0x202f ? " " : c).join("");
     expect(stripped, "fmtKm(1234567) ≥ 1000 km should round to integer with separator").toBe("1 235");
     expect(formatted, "fmtKm should not use plain ASCII space (expects narrow no-break space U+202F)").not.toBe("1 235");
+  });
+});
+
+test.describe("club-monthly-top-three", () => {
+  let page;
+  const jsErrors = [];
+
+  test.beforeAll(async ({ browser }) => {
+    page = await browser.newPage();
+    page.on("pageerror", (e) => jsErrors.push(e));
+    await page.goto(URLS.clubMonthly, { waitUntil: "networkidle", timeout: 20000 });
+    await page.waitForSelector(".club .month-block", { timeout: 10000 });
+    await page.evaluate(() => {
+      DATA.clubs[0].activities.push(
+        { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999 },
+        { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000 },
+        { date: "2026-07-01", firstname: "Future", lastname: "R", distance: 999999 },
+      );
+      render(new Date(2026, 5, 15));
+    });
+  });
+
+  test.afterAll(async () => { await page.close(); });
+
+  test("no-js-errors", () => {
+    expect(jsErrors.length, jsErrors.map((e) => e.message).join("; ")).toBe(0);
+  });
+
+  test("renders-current-and-prior-eleven-months", async () => {
+    const months = await page.$$eval(".club .month-block h3", (els) => els.map((el) => el.textContent));
+    expect(months).toHaveLength(12);
+    expect(months[0]).toBe("June 2026");
+    expect(months[11]).toBe("July 2025");
+  });
+
+  test("monthly-ranking-sums-athlete-distance-and-limits-to-three", async () => {
+    const june = page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "June 2026" }) });
+    const rows = await june.locator("tbody tr").evaluateAll((els) =>
+      els.map((el) => Array.from(el.querySelectorAll("td")).map((td) => td.textContent.trim())),
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows[0][1]).toBe("Alex R");
+    expect(rows[0][2]).toBe("150.4 km");
+    expect(rows[1][1]).toBe("Marta K");
+    expect(rows[2][1]).toBe("Noah L");
+  });
+
+  test("excludes-activities-before-the-twelve-month-window", async () => {
+    const july = page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "July 2025" }) });
+    expect(await july.locator("tbody tr").first().textContent()).toContain("Window Start");
+    expect(await july.locator("tbody tr").count()).toBe(1);
+    expect(await page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "June 2026" }) }).locator("tbody").textContent()).not.toContain("Future");
+  });
+
+  test("monthly-page-links-back-to-leaderboard", async () => {
+    expect(await page.getAttribute('.nav a[href="index.html"]', "href")).toBe("index.html");
   });
 });
 
