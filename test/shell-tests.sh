@@ -135,15 +135,21 @@ assert_eq "$S" "all-files-merged" \
     "$(printf '%s' "$_enr" | jq 'keys | length')" "3"
 
 # ── leaderboard-status-web-link ─────────────────────────────────────────────
-# A relocated leaderboard web dir must expose its status under uhttpd's /www/strava path.
+# A relocated leaderboard web dir must expose its status and static pages under /www/strava.
 S="leaderboard-status-web-link"
 _lb_status_target="$TMP/usb/leaderboard-sync-status.json"
 _lb_status_served="$TMP/www/strava/leaderboard-sync-status.json"
+_lb_monthly_target="$TMP/usb/monthly.html"
+_lb_monthly_served="$TMP/www/strava/monthly.html"
 mkdir -p "$(dirname "$_lb_status_target")" "$(dirname "$_lb_status_served")"
 printf '{"source":"scrape","ok":true}\n' > "$_lb_status_target"
+printf '<title>Monthly Club Top 3</title>\n' > "$_lb_monthly_target"
 ln -sfn "$_lb_status_target" "$_lb_status_served"
+ln -sfn "$_lb_monthly_target" "$_lb_monthly_served"
 assert_eq "$S" "status-visible-at-served-path" \
     "$(cat "$_lb_status_served")" '{"source":"scrape","ok":true}'
+assert_eq "$S" "monthly-page-visible-at-served-path" \
+    "$(cat "$_lb_monthly_served")" '<title>Monthly Club Top 3</title>'
 
 # ── activity-id-generation ────────────────────────────────────────────────────
 # Same logic as the `while IFS= read -r base` loop in healthsync-activities.sh.
