@@ -307,7 +307,7 @@ test.describe("club-monthly-top-three", () => {
         { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000 },
         { date: "2026-07-01", firstname: "Future", lastname: "R", distance: 999999 },
       );
-      render(new Date(2026, 5, 15));
+      render(new Date(2026, 6, 15));
     });
   });
 
@@ -317,7 +317,7 @@ test.describe("club-monthly-top-three", () => {
     expect(jsErrors.length, jsErrors.map((e) => e.message).join("; ")).toBe(0);
   });
 
-  test("renders-current-and-prior-eleven-months", async () => {
+  test("renders-last-twelve-completed-months", async () => {
     const months = await page.$$eval(".club .month-block h3", (els) => els.map((el) => el.textContent));
     expect(months).toHaveLength(12);
     expect(months[0]).toBe("June 2026");
@@ -336,11 +336,13 @@ test.describe("club-monthly-top-three", () => {
     expect(rows[2][1]).toBe("Noah L");
   });
 
-  test("excludes-activities-before-the-twelve-month-window", async () => {
+  test("includes-window-start-and-excludes-out-of-window-activities", async () => {
     const july = page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "July 2025" }) });
     expect(await july.locator("tbody tr").first().textContent()).toContain("Window Start");
     expect(await july.locator("tbody tr").count()).toBe(1);
-    expect(await page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "June 2026" }) }).locator("tbody").textContent()).not.toContain("Future");
+    const text = await page.locator(".club").textContent();
+    expect(text).not.toContain("Future");
+    expect(text).not.toContain("Too Old");
   });
 
   test("monthly-page-links-back-to-leaderboard", async () => {

@@ -667,7 +667,7 @@ function athKey(a,n2p){
 }
 function monthWindow(now){
   var months=[];
-  for(var i=0;i<12;i++){
+  for(var i=1;i<=12;i++){
     var d=new Date(now.getFullYear(),now.getMonth()-i,1);
     var key=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);
     months.push({key:key,label:MONTHS[d.getMonth()]+" "+d.getFullYear()});
@@ -714,7 +714,7 @@ function render(now){
     html+='</section>';
   });
   board.innerHTML=html;
-  meta.textContent="Top three athletes by total distance · Current month and prior 11 months · "+clubs.length+" club(s) · from "+start;
+  meta.textContent="Top three athletes by total distance · Last 12 completed calendar months · "+clubs.length+" club(s) · from "+start;
 }
 function loadData(){
   return fetch("activities.json",{cache:"no-cache"})
