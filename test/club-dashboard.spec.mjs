@@ -300,7 +300,7 @@ test.describe("club-monthly-top-three", () => {
     page = await browser.newPage();
     page.on("pageerror", (e) => jsErrors.push(e));
     await page.goto(URLS.clubMonthly, { waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector(".club .month-block", { timeout: 10000 });
+    await page.waitForSelector(".month-group .club-month", { timeout: 10000 });
     await page.evaluate(() => {
       DATA.clubs[0].activities.push(
         { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999 },
@@ -318,14 +318,14 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("renders-last-twelve-completed-months", async () => {
-    const months = await page.$$eval(".club .month-block h3", (els) => els.map((el) => el.textContent));
+    const months = await page.$$eval(".month-group > .month-heading", (els) => els.map((el) => el.textContent));
     expect(months).toHaveLength(12);
     expect(months[0]).toBe("June 2026");
     expect(months[11]).toBe("July 2025");
   });
 
   test("monthly-ranking-sums-athlete-distance-and-limits-to-three", async () => {
-    const june = page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "June 2026" }) });
+    const june = page.locator(".month-group").filter({ has: page.locator(".month-heading", { hasText: "June 2026" }) });
     const rows = await june.locator("tbody tr").evaluateAll((els) =>
       els.map((el) => Array.from(el.querySelectorAll("td")).map((td) => td.textContent.trim())),
     );
@@ -337,10 +337,10 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {
-    const july = page.locator(".club .month-block").filter({ has: page.locator("h3", { hasText: "July 2025" }) });
+    const july = page.locator(".month-group").filter({ has: page.locator(".month-heading", { hasText: "July 2025" }) });
     expect(await july.locator("tbody tr").first().textContent()).toContain("Window Start");
     expect(await july.locator("tbody tr").count()).toBe(1);
-    const text = await page.locator(".club").textContent();
+    const text = (await page.locator(".month-group").allTextContents()).join(" ");
     expect(text).not.toContain("Future");
     expect(text).not.toContain("Too Old");
   });

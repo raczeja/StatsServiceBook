@@ -812,6 +812,12 @@ test.describe("data-quality", () => {
         recipientCount: 2,
         sentCount: 2,
       },
+      quarterly: {
+        mode: "quarterly",
+        ok: true,
+        lastAttempt: now,
+        lastSuccess: now - 101 * 86400,
+      },
       yearly: {
         mode: "yearly",
         ok: true,
@@ -830,7 +836,7 @@ test.describe("data-quality", () => {
     await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
 
     const cards = page.locator("#email-cards .email-status-card");
-    await expect(cards).toHaveCount(3);
+    await expect(cards).toHaveCount(4);
     await expect(cards.first()).toHaveAttribute("data-sid", "weekly");
     const monthly = cards.filter({ hasText: "Monthly email" });
     await expect(monthly.locator(".badge")).toHaveText("Failed");
@@ -843,11 +849,13 @@ test.describe("data-quality", () => {
       .toHaveText("Stale");
     await expect(cards.filter({ hasText: "Yearly email" }).locator(".badge"))
       .toHaveText("Stale");
+    await expect(cards.filter({ hasText: "Quarterly email" }).locator(".badge"))
+      .toHaveText("Stale");
     expect(
       await page.$$eval("#email-cards .email-sec", (els) =>
         els.map((el) => el.getAttribute("data-sid")),
       ),
-    ).toEqual(["send", "weekly", "monthly", "yearly"]);
+    ).toEqual(["send", "weekly", "monthly", "quarterly", "yearly"]);
   });
 
   test("email-section-visible-when-status-files-present", async ({ page }) => {
@@ -876,7 +884,7 @@ test.describe("data-quality", () => {
 
   test("email-cards-can-be-reordered-and-reset", async ({ page }) => {
     const now = Math.floor(Date.now() / 1000);
-    for (const type of ["monthly", "weekly", "yearly"]) {
+    for (const type of ["monthly", "weekly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({
           contentType: "application/json",
@@ -891,7 +899,7 @@ test.describe("data-quality", () => {
       page.$$eval("#email-cards .email-sec", (els) =>
         els.map((el) => el.getAttribute("data-sid")),
       );
-    expect(await ids()).toEqual(["send", "weekly", "monthly", "yearly"]);
+    expect(await ids()).toEqual(["send", "weekly", "monthly", "quarterly", "yearly"]);
 
     await page.evaluate(() => {
       const wrap = document.getElementById("email-cards");
@@ -907,15 +915,15 @@ test.describe("data-quality", () => {
       );
       handle.dispatchEvent(new Event("dragend", { bubbles: true }));
     });
-    expect(await ids()).toEqual(["monthly", "send", "weekly", "yearly"]);
+    expect(await ids()).toEqual(["monthly", "send", "weekly", "quarterly", "yearly"]);
     expect(
       await page.evaluate(() => JSON.parse(localStorage.getItem("ssb-email-sec"))),
-    ).toEqual(["monthly", "send", "weekly", "yearly"]);
+    ).toEqual(["monthly", "send", "weekly", "quarterly", "yearly"]);
 
     await page.reload({ waitUntil: "networkidle" });
-    expect(await ids()).toEqual(["monthly", "send", "weekly", "yearly"]);
+    expect(await ids()).toEqual(["monthly", "send", "weekly", "quarterly", "yearly"]);
     await page.locator("#email-status .sec-order-reset").click();
-    expect(await ids()).toEqual(["send", "weekly", "monthly", "yearly"]);
+    expect(await ids()).toEqual(["send", "weekly", "monthly", "quarterly", "yearly"]);
   });
 
   test("email-section-visible-with-send-form-when-no-status-files", async ({ page }) => {
@@ -928,6 +936,9 @@ test.describe("data-quality", () => {
     await page.route("**/email-yearly-status.json", (route) =>
       route.fulfill({ status: 404, body: "" }),
     );
+    await page.route("**/email-quarterly-status.json", (route) =>
+      route.fulfill({ status: 404, body: "" }),
+    );
     await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
     const sec = page.locator("#email-status");
     await expect(sec, "#email-status should be visible (contains send form)").toBeVisible();
@@ -938,7 +949,7 @@ test.describe("data-quality", () => {
   });
 
   test("send-email-reports-a-rejected-request", async ({ page }) => {
-    for (const type of ["monthly", "weekly", "yearly"]) {
+    for (const type of ["monthly", "weekly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({ status: 404, body: "" }),
       );
@@ -966,9 +977,57 @@ test.describe("data-quality", () => {
     });
   });
 
+  test("quarterly-email-sends-the-selected-month-count-on-demand", async ({ page }) => {
+    for (const type of ["monthly", "weekly", "quarterly", "yearly"]) {
+      await page.route(`**/email-${type}-status.json`, (route) =>
+        route.fulfill({ status: 404, body: "" }),
+      );
+    }
+    let postedEmail;
+    await page.route("**/cgi-bin/send-email", async (route) => {
+      postedEmail = route.request().postDataJSON();
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: "SMTP unavailable" }),
+      });
+    });
+    await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
+    await page.locator("#email-type-sel").selectOption("quarterly");
+    const months = page.locator("#email-period-sel");
+    await expect(months).toHaveAttribute("type", "number");
+    await months.fill("5");
+    await page.locator("#email-to-override").fill("test@example.com");
+    await page.locator("#send-email-card .sync-btn").click();
+
+    await expect(page.locator("#send-email-status")).toHaveText(
+      "Error: SMTP unavailable",
+    );
+    expect(postedEmail).toEqual({
+      type: "quarterly",
+      months: 5,
+      email_to: "test@example.com",
+    });
+  });
+
+  test("quarterly-email-rejects-invalid-month-count", async ({ page }) => {
+    let requestMade = false;
+    await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
+    await page.locator("#email-type-sel").selectOption("quarterly");
+    await page.locator("#email-period-sel").fill("121");
+    await page.route("**/cgi-bin/send-email", (route) => {
+      requestMade = true;
+      return route.fulfill({ contentType: "application/json", body: '{"ok":true}' });
+    });
+    await page.locator("#send-email-card .sync-btn").click();
+    await expect(page.locator("#send-email-status")).toHaveText(
+      "Choose a whole number of months from 1 to 120.",
+    );
+    expect(requestMade).toBe(false);
+  });
+
   test("send-email-reports-an-asynchronous-send-failure", async ({ page }) => {
     const now = Math.floor(Date.now() / 1000);
-    for (const type of ["monthly", "yearly"]) {
+    for (const type of ["monthly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({ status: 404, body: "" }),
       );
@@ -1004,7 +1063,7 @@ test.describe("data-quality", () => {
   });
 
   test("send-email-poll-timeout-restores-send-button", async ({ page }) => {
-    for (const type of ["monthly", "weekly", "yearly"]) {
+    for (const type of ["monthly", "weekly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({ status: 404, body: "" }),
       );
@@ -1033,7 +1092,7 @@ test.describe("data-quality", () => {
   test("send-email-shows-request-failure-and-omits-empty-override", async ({
     page,
   }) => {
-    for (const type of ["monthly", "weekly", "yearly"]) {
+    for (const type of ["monthly", "weekly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({ status: 404, body: "" }),
       );
@@ -1052,7 +1111,7 @@ test.describe("data-quality", () => {
 
   test("send-email-polls-until-the-send-completes", async ({ page }) => {
     const now = Math.floor(Date.now() / 1000);
-    for (const type of ["monthly", "yearly"]) {
+    for (const type of ["monthly", "quarterly", "yearly"]) {
       await page.route(`**/email-${type}-status.json`, (route) =>
         route.fulfill({ status: 404, body: "" }),
       );
@@ -1137,6 +1196,7 @@ test.describe("data-quality", () => {
     const statusByType = {
       monthly: mk("monthly", 20),
       weekly: mk("weekly", 6),
+      quarterly: mk("quarterly", 50),
       yearly: mk("yearly", 200),
     };
     for (const [type, status] of Object.entries(statusByType)) {
@@ -1149,7 +1209,7 @@ test.describe("data-quality", () => {
     }
     await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
     const cards = page.locator("#email-cards .email-status-card");
-    for (const name of ["Monthly", "Weekly", "Yearly"]) {
+    for (const name of ["Monthly", "Weekly", "Quarterly", "Yearly"]) {
       await expect(
         cards.filter({ hasText: `${name} email` }).locator(".badge"),
       ).toContainText("OK");

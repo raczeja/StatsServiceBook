@@ -2760,6 +2760,36 @@ _me_no_merge="$(jq -rn --arg month "2026-06" --arg merge "" \
      | group_by("\(.firstname)|\(.lastname)") | length' "$TMP/me_merge.ndjson")"
 assert_eq "$S" "empty-merge-three-groups"  "$_me_no_merge" "3"
 
+# ── quarterly-email-top-three ─────────────────────────────────────────────────
+# Exercises the month filter, athlete merge, distance aggregation, and top-three
+# limit used by the quarterly email body.
+S="quarterly-email-top-three"
+printf '%s\n' \
+    '{"firstSeen":"2026-10-01","firstname":"Ada","lastname":"A","distance":20000}' \
+    '{"firstSeen":"2026-10-15","firstname":"Ada","lastname":"A","distance":15000}' \
+    '{"firstSeen":"2026-10-12","firstname":"Ben","lastname":"B","distance":30000}' \
+    '{"firstSeen":"2026-10-18","firstname":"Cy","lastname":"C","distance":25000}' \
+    '{"firstSeen":"2026-10-20","firstname":"Dee","lastname":"D","distance":22000}' \
+    '{"firstSeen":"2026-09-30","firstname":"Outside","lastname":"Month","distance":99999}' \
+    > "$TMP/qtr_top.ndjson"
+
+_qtr_excl='($exclude | if . == "" then [] else split(",") | map(ascii_downcase | ltrimstr(" ") | rtrimstr(" ")) | map(select(. != "")) end) as $excl | def notExcluded: ((.firstname // "" | ascii_downcase) + " " + (.lastname // "" | ascii_downcase)) as $name | (($excl | length) == 0 or ([$excl[] | select(. == $name)] | length == 0));'
+_qtr_top="$(jq -rn --arg month "2026-10" --arg merge "" --arg exclude "" \
+    "$JQ_MERGE_FUNC$_qtr_excl"'
+    [inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($month))]
+    | normArr
+    | group_by(athleteKey)
+    | map({name: "\(.[0].firstname // "") \(.[0].lastname // "")",
+           dist: ([.[].distance // 0] | add // 0), count: length})
+    | map(select(.dist > 0))
+    | sort_by(-.dist)
+    | .[0:3]' "$TMP/qtr_top.ndjson")"
+assert_eq "$S" "top-three-only" "$(printf '%s' "$_qtr_top" | jq 'length')" "3"
+assert_eq "$S" "merged-athlete-first" "$(printf '%s' "$_qtr_top" | jq -r '.[0].name')" "Ada A"
+assert_eq "$S" "merged-athlete-distance" "$(printf '%s' "$_qtr_top" | jq '.[0].dist')" "35000"
+assert_eq "$S" "third-place-distance" "$(printf '%s' "$_qtr_top" | jq '.[2].dist')" "25000"
+assert_eq "$S" "outside-month-excluded" "$(printf '%s' "$_qtr_top" | jq '[.[] | select(.name | startswith("Outside"))] | length')" "0"
+
 # ── club-virtual-ride-filter ──────────────────────────────────────────────────
 # A Ride sport filter includes Strava's distinct VirtualRide type, but a
 # VirtualRide filter remains specific to virtual activities.
@@ -4180,6 +4210,7 @@ for _f in \
     /usr/bin/strava-cron-guard \
     /usr/bin/strava-email-monthly \
     /usr/bin/strava-email-weekly \
+    /usr/bin/strava-email-quarterly \
     /usr/bin/strava-my-activities \
     /usr/bin/healthsync-activities \
     /usr/bin/strava-my-feed-api.sh \
@@ -4207,6 +4238,7 @@ for _f in \
             strava-cron-guard) _alt="$(dirname "$0")/../strava-cron-guard.sh" ;;
             strava-email-monthly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
             strava-email-weekly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
+            strava-email-quarterly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
             strava-my-activities) _alt="$(dirname "$0")/../strava-my-activities.sh" ;;
             healthsync-activities) _alt="$(dirname "$0")/../healthsync-activities.sh" ;;
             strava-my-feed-api.sh) _alt="$(dirname "$0")/../strava-my-feed-api.sh" ;;

@@ -15,12 +15,14 @@ BIN_GUARD="/usr/bin/strava-cron-guard"
 BIN_EMAIL="/usr/bin/strava-email-monthly"
 BIN_EMAIL_WEEKLY="/usr/bin/strava-email-weekly"
 BIN_EMAIL_YEARLY="/usr/bin/strava-email-yearly"
+BIN_EMAIL_QUARTERLY="/usr/bin/strava-email-quarterly"
 CRON_TIME="${CRON_TIME:-50 23 * * *}"               # leaderboard:  daily at 23:50 local time
 CRON_TIME_ME="${CRON_TIME_ME:-55 23 * * *}"         # my-activities: daily at 23:55 local time
 CRON_TIME_HS="${CRON_TIME_HS:-55 23 * * *}"         # healthsync:    daily at 23:55 (replaces my-activities when Strava API ends)
 CRON_TIME_EMAIL="${CRON_TIME_EMAIL:-0 8 1 * *}"     # monthly email: 1st of each month at 08:00
 CRON_TIME_EMAIL_WEEKLY="${CRON_TIME_EMAIL_WEEKLY:-0 8 * * 1}" # weekly email:  every Monday at 08:00
 CRON_TIME_EMAIL_YEARLY="${CRON_TIME_EMAIL_YEARLY:-0 9 1 1 *}" # yearly email:  1 January at 09:00
+CRON_TIME_EMAIL_QUARTERLY="${CRON_TIME_EMAIL_QUARTERLY:-0 8 * * *}" # quarterly email: daily check at 08:00
 # POSIX TZ for Europe/Warsaw incl. DST (CET/CEST). Override with TZ_POSIX="" to skip.
 TZ_POSIX="${TZ_POSIX:-CET-1CEST,M3.5.0,M10.5.0/3}"
 
@@ -57,7 +59,7 @@ else
   echo "==> $CONF already exists — leaving it untouched"
 fi
 
-echo "==> installing $BIN_GUARD, $BIN_EMAIL, and $BIN_EMAIL_WEEKLY"
+echo "==> installing $BIN_GUARD and email scripts"
 cp "$SRC_DIR/strava-cron-guard.sh"    "$BIN_GUARD"
 chmod 0755 "$BIN_GUARD"
 cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL"
@@ -66,6 +68,8 @@ cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL_WEEKLY"
 chmod 0755 "$BIN_EMAIL_WEEKLY"
 cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL_YEARLY"
 chmod 0755 "$BIN_EMAIL_YEARLY"
+cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL_QUARTERLY"
+chmod 0755 "$BIN_EMAIL_QUARTERLY"
 
 echo "==> installing shared library and HTML helpers"
 cp "$SRC_DIR/strava-lib.sh"               /usr/bin/strava-lib.sh
@@ -259,7 +263,7 @@ fi
 echo "==> ensuring /etc/sysupgrade.conf lists installed files and state"
 touch /etc/sysupgrade.conf
 for _p in \
-    "$BIN" "$BIN_ME" "$BIN_HS" "$BIN_GUARD" "$BIN_EMAIL" "$BIN_EMAIL_WEEKLY" "$BIN_EMAIL_YEARLY" \
+    "$BIN" "$BIN_ME" "$BIN_HS" "$BIN_GUARD" "$BIN_EMAIL" "$BIN_EMAIL_WEEKLY" "$BIN_EMAIL_YEARLY" "$BIN_EMAIL_QUARTERLY" \
     /usr/bin/strava-lib.sh /usr/bin/strava-my-html-dashboard.sh /usr/bin/strava-my-html-detail.sh \
     /usr/bin/strava-my-html-bike.sh /usr/bin/strava-my-html-stats.sh /usr/bin/strava-my-html-heatmap.sh \
     /usr/bin/strava-my-html-data-quality.sh /usr/bin/strava-my-feed-api.sh /usr/bin/strava-my-feed-scrape.sh \
@@ -271,13 +275,14 @@ for _p in \
   grep -qxF "$_p" /etc/sysupgrade.conf || echo "$_p" >> /etc/sysupgrade.conf
 done
 
-echo "==> scheduling daily runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY'"
+echo "==> scheduling daily runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY', quarterly-email '$CRON_TIME_EMAIL_QUARTERLY'"
 CRON_LINE="$CRON_TIME $BIN_GUARD strava-leaderboard >> /var/log/strava-leaderboard.log 2>&1"
 CRON_LINE_ME="$CRON_TIME_ME $BIN_GUARD strava-my-activities >> /var/log/strava-my-activities.log 2>&1"
 CRON_LINE_HS="$CRON_TIME_HS $BIN_GUARD healthsync-activities >> /var/log/healthsync-activities.log 2>&1"
 CRON_LINE_EMAIL="$CRON_TIME_EMAIL $BIN_GUARD strava-email-monthly >> /var/log/strava-email-monthly.log 2>&1"
 CRON_LINE_EMAIL_WEEKLY="$CRON_TIME_EMAIL_WEEKLY $BIN_GUARD strava-email-weekly >> /var/log/strava-email-weekly.log 2>&1"
 CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >> /var/log/strava-email-yearly.log 2>&1"
+CRON_LINE_EMAIL_QUARTERLY="$CRON_TIME_EMAIL_QUARTERLY $BIN_GUARD strava-email-quarterly >> /var/log/strava-email-quarterly.log 2>&1"
 {
   crontab -l 2>/dev/null \
     | grep -v 'strava-leaderboard' \
@@ -286,6 +291,7 @@ CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >
     | grep -v 'strava-email-monthly' \
     | grep -v 'strava-email-weekly' \
     | grep -v 'strava-email-yearly' \
+    | grep -v 'strava-email-quarterly' \
     || true
   echo "$CRON_LINE"
   echo "$CRON_LINE_ME"
@@ -293,6 +299,7 @@ CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >
   echo "$CRON_LINE_EMAIL"
   echo "$CRON_LINE_EMAIL_WEEKLY"
   echo "$CRON_LINE_EMAIL_YEARLY"
+  echo "$CRON_LINE_EMAIL_QUARTERLY"
 } | crontab -
 /etc/init.d/cron enable
 /etc/init.d/cron restart
@@ -322,9 +329,12 @@ cat <<EOF
       STRAVA_EMAIL_SMTP / STRAVA_EMAIL_USER / STRAVA_EMAIL_FROM
       STRAVA_EMAIL_TO         — monthly leaderboard recipients (comma-separated, sent 1st of month)
       STRAVA_EMAIL_WEEKLY_TO  — weekly leaderboard recipients  (comma-separated, sent every Monday)
+      STRAVA_EMAIL_QUARTERLY_TO — monthly top-3 recipients (comma-separated, every 3 months from STRAVA_EMAIL_QUARTERLY_START_DATE)
+      STRAVA_EMAIL_QUARTERLY_START_DATE — first quarterly send date (YYYY-MM-01)
       STRAVA_EMAIL_ALERTS_TO  — cron error alert recipients    (comma-separated)
       Test monthly email:  STRAVA_EMAIL_TEST_MONTH=YYYY-MM $BIN_EMAIL
       Test weekly email:   STRAVA_WEEKLY_TEST_MONTH=YYYY-MM $BIN_EMAIL_WEEKLY
+      Test quarterly email: STRAVA_EMAIL_QUARTERLY_TEST=1 STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=5 STRAVA_EMAIL_TEST_TO=you@example.com $BIN_EMAIL_QUARTERLY
 
     Logs:
       /var/log/strava-leaderboard.log    (in RAM; cleared on reboot)
@@ -332,5 +342,6 @@ cat <<EOF
       /var/log/healthsync-activities.log (in RAM; cleared on reboot)
       /var/log/strava-email-monthly.log  (in RAM; cleared on reboot)
       /var/log/strava-email-weekly.log   (in RAM; cleared on reboot)
+      /var/log/strava-email-quarterly.log (in RAM; cleared on reboot)
     Cron:    crontab -l
 EOF

@@ -618,10 +618,11 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   th{background:var(--accent);color:#fff}
   tr:nth-child(even) td{background:var(--row-alt)}
   td.num{text-align:right;font-variant-numeric:tabular-nums}
-  .club{margin-bottom:2rem}
-  .club-heading{display:flex;align-items:center;gap:.5rem}
+  .month-group{margin-bottom:2.5rem}
+  .month-heading{color:var(--accent);margin:1.5rem 0 .75rem;padding-bottom:.35rem;border-bottom:2px solid var(--accent)}
+  .club-month{margin:1.25rem 0 1.5rem}
+  .club-heading{display:flex;align-items:center;gap:.5rem;font-size:1.05rem}
   .club-heading img{width:1.6rem;height:1.6rem;border-radius:50%;object-fit:cover}
-  .month-block{margin:1rem 0 1.25rem}
   .empty{color:var(--text-3);padding:.5rem 0}
   .rank{font-weight:700;color:var(--accent)}
   .error{color:#c62828}
@@ -680,14 +681,12 @@ function render(now){
   var start=months[months.length-1].key;
   var clubs=DATA.clubs||[];
   var html="";
-  clubs.forEach(function(club){
-    var acts=club.activities||[];
-    var n2p=buildAthReg(acts);
-    var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
-    html+='<section class="club"><h2 class="club-heading">'+
-      (club.club&&club.club.profile_medium?'<img src="'+esc(club.club.profile_medium)+'" alt="">':"")+
-      esc(title)+'</h2>';
-    months.forEach(function(month){
+  months.forEach(function(month){
+    html+='<section class="month-group"><h2 class="month-heading">'+esc(month.label)+'</h2>';
+    clubs.forEach(function(club){
+      var acts=club.activities||[];
+      var n2p=buildAthReg(acts);
+      var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
       var map={};
       acts.forEach(function(a){
         if(!a.date||a.date.slice(0,7)!==month.key)return;
@@ -700,7 +699,9 @@ function render(now){
       var top=Object.keys(map).map(function(key){return map[key];})
         .sort(function(a,b){return b.distance-a.distance||((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
         .slice(0,3);
-      html+='<section class="month-block"><h3>'+esc(month.label)+'</h3>';
+      html+='<section class="club-month"><h3 class="club-heading">'+
+        (club.club&&club.club.profile_medium?'<img src="'+esc(club.club.profile_medium)+'" alt="">':"")+
+        esc(title)+'</h3>';
       if(top.length){
         html+='<table><thead><tr><th>Rank</th><th>Athlete</th><th>Distance</th><th>Activities</th></tr></thead><tbody>';
         top.forEach(function(person,i){

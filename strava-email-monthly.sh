@@ -1,7 +1,8 @@
 #!/bin/sh
-# strava-email-monthly / strava-email-weekly / strava-email-yearly — leaderboard emailer.
+# strava-email-monthly / strava-email-weekly / strava-email-yearly /
+# strava-email-quarterly — leaderboard emailer.
 #
-# The same binary is installed under three names; behavior is selected by name:
+# The same binary is installed under multiple names; behavior is selected by name:
 #
 #   strava-email-monthly  — emails last month's leaderboard on the 1st of each month.
 #     Cron (added by install.sh):
@@ -23,6 +24,12 @@
 #     Content: club totals (km / acts / elevation / athletes / avg km/h),
 #              top-5 athletes ranked by distance, single-activity highlights.
 #
+#   strava-email-quarterly — emails the top 3 athletes by distance for every club
+#     and each of the previous three completed months, on configured quarterly
+#     dates. Recipients: STRAVA_EMAIL_QUARTERLY_TO.
+#     Test override: STRAVA_EMAIL_QUARTERLY_TEST=1
+#       STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=5 /usr/bin/strava-email-quarterly.
+#
 # SMTP settings come from /etc/strava-leaderboard.conf (shared by all modes).
 # The script is a no-op when the relevant email vars are not configured.
 
@@ -39,7 +46,55 @@ CONFIG="${STRAVA_CONFIG:-/etc/strava-leaderboard.conf}"
 
 # --- Detect mode from invocation name ----------------------------------------
 _mode="monthly"
-case "$(basename "$0")" in *weekly*) _mode="weekly" ;; *yearly*) _mode="yearly" ;; esac
+case "$(basename "$0")" in
+    *weekly*) _mode="weekly" ;;
+    *yearly*) _mode="yearly" ;;
+    *quarterly*) _mode="quarterly" ;;
+esac
+
+_month_name() {
+    case "$1" in
+        01) printf 'January' ;; 02) printf 'February' ;;
+        03) printf 'March' ;; 04) printf 'April' ;;
+        05) printf 'May' ;; 06) printf 'June' ;;
+        07) printf 'July' ;; 08) printf 'August' ;;
+        09) printf 'September' ;; 10) printf 'October' ;;
+        11) printf 'November' ;; 12) printf 'December' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+_valid_month_key() {
+    case "$1" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
+    case "${1#*-}" in 0[1-9]|1[012]) return 0 ;; *) return 1 ;; esac
+}
+
+_previous_month() {
+    _pm_year="${1%%-*}"
+    _pm_month="$(expr "${1#*-}" + 0)"
+    if [ "$_pm_month" -eq 1 ]; then
+        _pm_year=$((_pm_year - 1))
+        _pm_month=12
+    else
+        _pm_month=$((_pm_month - 1))
+    fi
+    printf '%04d-%02d' "$_pm_year" "$_pm_month"
+}
+
+_next_month() {
+    _nm_year="${1%%-*}"
+    _nm_month="$(expr "${1#*-}" + 0)"
+    if [ "$_nm_month" -eq 12 ]; then
+        _nm_year=$((_nm_year + 1))
+        _nm_month=1
+    else
+        _nm_month=$((_nm_month + 1))
+    fi
+    printf '%04d-%02d' "$_nm_year" "$_nm_month"
+}
 
 # --- Resolve SMTP credentials (shared by both modes) -------------------------
 STRAVA_EMAIL_SMTP="${STRAVA_EMAIL_SMTP:-}"
@@ -76,6 +131,66 @@ elif [ "$_mode" = "yearly" ]; then
     _subject_suffix=" — Year in Review"
     _subheader_suffix=""
     _no_data_msg_suffix=" recorded for"
+elif [ "$_mode" = "quarterly" ]; then
+    _recipients="${STRAVA_EMAIL_QUARTERLY_TO:-${STRAVA_EMAIL_TEST_TO:-}}"
+    if [ -z "$STRAVA_EMAIL_SMTP" ] || [ -z "$STRAVA_EMAIL_USER" ] || [ -z "$_recipients" ]; then
+        log "STRAVA_EMAIL_SMTP / STRAVA_EMAIL_USER / STRAVA_EMAIL_QUARTERLY_TO not set in $CONFIG — skipping quarterly email"
+        exit 0
+    fi
+    _quarter_month_count=3
+    if [ "${STRAVA_EMAIL_QUARTERLY_TEST:-}" = "1" ]; then
+        _quarter_month_count="${STRAVA_EMAIL_QUARTERLY_TEST_MONTHS:-3}"
+        case "$_quarter_month_count" in
+            [1-9]|[1-9][0-9]|1[01][0-9]|120) ;;
+            *) die "quarterly month count must be a whole number from 1 to 120" ;;
+        esac
+    fi
+    if [ -n "${STRAVA_EMAIL_QUARTERLY_TEST_END:-}" ]; then
+        TARGET_MONTH="$STRAVA_EMAIL_QUARTERLY_TEST_END"
+        _valid_month_key "$TARGET_MONTH" || die "invalid STRAVA_EMAIL_QUARTERLY_TEST_END: $TARGET_MONTH (expected YYYY-MM)"
+    else
+        _today="$(date '+%Y-%m-%d')"
+        if [ "${STRAVA_EMAIL_QUARTERLY_TEST:-}" != "1" ]; then
+            _anchor="${STRAVA_EMAIL_QUARTERLY_START_DATE:-}"
+            case "$_anchor" in
+                [0-9][0-9][0-9][0-9]-[0-9][0-9]-01) ;;
+                *)
+                    log "STRAVA_EMAIL_QUARTERLY_START_DATE must be YYYY-MM-01 — skipping scheduled quarterly email"
+                    exit 0
+                    ;;
+            esac
+            _anchor_month="${_anchor%-01}"
+            _valid_month_key "$_anchor_month" || die "invalid STRAVA_EMAIL_QUARTERLY_START_DATE: $_anchor"
+            if [ "${_today##*-}" != "01" ]; then
+                log "not a quarterly send date — skipping"
+                exit 0
+            fi
+            _anchor_year="${_anchor%%-*}"
+            _anchor_mm="$(expr "${_anchor_month#*-}" + 0)"
+            _today_year="${_today%%-*}"
+            _today_month="${_today#*-}"
+            _today_month="${_today_month%%-*}"
+            _today_mm="$(expr "$_today_month" + 0)"
+            _month_delta=$(((_today_year * 12 + _today_mm) - (_anchor_year * 12 + _anchor_mm)))
+            if [ "$_month_delta" -lt 0 ] || [ $((_month_delta % 3)) -ne 0 ]; then
+                log "not a quarterly send date from $_anchor — skipping"
+                exit 0
+            fi
+        fi
+        _today_year="${_today%%-*}"
+        _today_month="${_today#*-}"
+        _today_month="${_today_month%%-*}"
+        TARGET_MONTH="$(_previous_month "$_today_year-$_today_month")"
+    fi
+    _quarter_month_start="$TARGET_MONTH"
+    _quarter_month_index=1
+    while [ "$_quarter_month_index" -lt "$_quarter_month_count" ]; do
+        _quarter_month_start="$(_previous_month "$_quarter_month_start")"
+        _quarter_month_index=$((_quarter_month_index + 1))
+    done
+    _subject_suffix=" ($_quarter_month_count-Month Club Top 3)"
+    _subheader_suffix=""
+    _no_data_msg_suffix=" recorded for"
 else
     _recipients="${STRAVA_EMAIL_TO:-}"
     if [ -z "$STRAVA_EMAIL_SMTP" ] || [ -z "$STRAVA_EMAIL_USER" ] || [ -z "$_recipients" ]; then
@@ -110,16 +225,13 @@ fi
 if [ "$_mode" = "yearly" ]; then
     MONTH_LABEL="$YEAR_LABEL"
     log "building yearly year-in-review email for $TARGET_YEAR"
+elif [ "$_mode" = "quarterly" ]; then
+    _q_start_label="$(_month_name "${_quarter_month_start#*-}") ${_quarter_month_start%%-*}"
+    _q_end_label="$(_month_name "${TARGET_MONTH#*-}") ${TARGET_MONTH%%-*}"
+    MONTH_LABEL="$_q_start_label to $_q_end_label"
+    log "building quarterly top-three email for $_quarter_month_start through $TARGET_MONTH ($MONTH_LABEL; $_quarter_month_count months)"
 else
-    case "${TARGET_MONTH#*-}" in
-        01) month_name="January"   ;; 02) month_name="February"  ;;
-        03) month_name="March"     ;; 04) month_name="April"     ;;
-        05) month_name="May"       ;; 06) month_name="June"      ;;
-        07) month_name="July"      ;; 08) month_name="August"    ;;
-        09) month_name="September" ;; 10) month_name="October"   ;;
-        11) month_name="November"  ;; 12) month_name="December"  ;;
-        *)  month_name="$TARGET_MONTH" ;;
-    esac
+    month_name="$(_month_name "${TARGET_MONTH#*-}")"
     MONTH_LABEL="$month_name ${TARGET_MONTH%%-*}"
     log "building $_mode leaderboard email for $TARGET_MONTH ($MONTH_LABEL)"
 fi
@@ -206,6 +318,8 @@ BODY="$TMP/body.html"
     printf '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     if [ "$_mode" = "yearly" ]; then
         printf '<title>Strava Year in Review - %s</title>' "$YEAR_LABEL"
+    elif [ "$_mode" = "quarterly" ]; then
+        printf '<title>Strava Monthly Club Top 3 - %s</title>' "$MONTH_LABEL"
     else
         printf '<title>Strava Leaderboard - %s%s</title>' "$MONTH_LABEL" "$_subject_suffix"
     fi
@@ -235,6 +349,9 @@ BODY="$TMP/body.html"
     if [ "$_mode" = "yearly" ]; then
         printf '<div class="hd"><h1>&#127942; Year in Review %s</h1><p>Strava Club Annual Summary</p></div>\n' \
             "$YEAR_LABEL"
+    elif [ "$_mode" = "quarterly" ]; then
+        printf '<div class="hd"><h1>&#127942; Monthly Club Top 3</h1><p>%s</p></div>\n' \
+            "$MONTH_LABEL"
     else
         printf '<div class="hd"><h1>&#127942; Strava Leaderboard</h1><p>%s%s</p></div>\n' \
             "$MONTH_LABEL" "$_subheader_suffix"
@@ -248,7 +365,82 @@ _THR='nowrap style="background:#fc4c02;color:#fff;padding:5px 6px;font-size:11px
 _TD='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;white-space:nowrap"'
 _TDR='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;text-align:right;white-space:nowrap"'
 
+if [ "$_mode" = "quarterly" ]; then
+    ACTIVITIES_JSON="$WEB_DIR/activities.json"
+    old_IFS="$IFS"; IFS=","
+    _quarter_month="$_quarter_month_start"
+    _quarter_month_index=1
+    while [ "$_quarter_month_index" -le "$_quarter_month_count" ]; do
+        _quarter_month_label="$(_month_name "${_quarter_month#*-}") ${_quarter_month%%-*}"
+        printf '<div style="padding:12px 16px;background:#eee;color:#222;font-size:15px;font-weight:700">%s</div>\n' \
+            "$_quarter_month_label" >> "$BODY"
+        for club_id in $CLUB_IDS; do
+            club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
+            [ -n "$club_id" ] || continue
+            club_name=""
+            if [ -f "$ACTIVITIES_JSON" ]; then
+                club_name="$(jq -r --arg id "$club_id" \
+                    '.clubs[] | select(.clubId == $id) | (.club.name // empty) | @html' \
+                    "$ACTIVITIES_JSON" 2>/dev/null || true)"
+            fi
+            club_name="${club_name:-Club $club_id}"
+            printf '<div class="cn">%s</div>\n' "$club_name" >> "$BODY"
+
+            NDJSON="$STATE_DIR/activities_${club_id}.ndjson"
+            if [ ! -f "$NDJSON" ]; then
+                printf '<p class="nd">Activity store not found.</p>\n' >> "$BODY"
+                continue
+            fi
+            _safe_ndjson="$TMP/safe_ndjson_${club_id}.ndjson"
+            grep '^{.*}$' "$NDJSON" > "$_safe_ndjson" 2>/dev/null || : > "$_safe_ndjson"
+            _quarter_top="$TMP/quarter_${club_id}_${_quarter_month}.tsv"
+            jq -rn \
+                --arg month "$_quarter_month" \
+                --arg merge "$MERGE_ATHLETES" \
+                --arg exclude "$EXCLUDE_ATHLETES" \
+                "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+                [inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($month))]
+                | normArr
+                | group_by(athleteKey)
+                | map({
+                    name: ((.[0].firstname // "") + " " + ([.[].lastname // ""] | map(select(length > 0)) | first // "") | rtrimstr(" ")),
+                    dist: ([.[].distance // 0] | add // 0),
+                    count: length
+                  })
+                | map(select(.dist > 0))
+                | sort_by(-.dist)
+                | .[0:3]
+                | to_entries[]
+                | [
+                    (.key + 1 | tostring),
+                    (.value.name | @html),
+                    ((.value.dist / 1000 * 10 | round) / 10 | tostring),
+                    (.value.count | tostring)
+                  ]
+                | @tsv' \
+                "$_safe_ndjson" > "$_quarter_top" \
+                || log "WARNING: jq failed building quarterly top-three for club $club_id in $_quarter_month"
+            if [ ! -s "$_quarter_top" ]; then
+                printf '<p class="nd">No activities this month.</p>\n' >> "$BODY"
+                continue
+            fi
+            printf '<table><thead><tr><th %s>Rank</th><th %s>Athlete</th><th %s>Distance</th><th %s>Activities</th></tr></thead><tbody>\n' \
+                "$_TH" "$_TH" "$_THR" "$_THR" >> "$BODY"
+            while IFS="$(printf '\t')" read -r _rank _athlete _distance _count; do
+                [ -n "$_rank" ] || continue
+                printf '<tr><td %s>%s</td><td %s>%s</td><td %s>%s km</td><td %s>%s</td></tr>\n' \
+                    "$_TD" "$_rank" "$_TD" "$_athlete" "$_TDR" "$_distance" "$_TDR" "$_count" >> "$BODY"
+            done < "$_quarter_top"
+            printf '</tbody></table>\n' >> "$BODY"
+        done
+        _quarter_month="$(_next_month "$_quarter_month")"
+        _quarter_month_index=$((_quarter_month_index + 1))
+    done
+    IFS="$old_IFS"
+fi
+
 # --- Per-club leaderboard blocks ---------------------------------------------
+if [ "$_mode" != "quarterly" ]; then
 old_IFS="$IFS"; IFS=","
 for club_id in $CLUB_IDS; do
     club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
@@ -703,6 +895,7 @@ for club_id in $CLUB_IDS; do
     fi
 done
 IFS="$old_IFS"
+fi
 
 printf '</div>\n' >> "$BODY"
 printf '<div class="ft">Generated by StatsServiceBook &middot; %s</div>\n' \
