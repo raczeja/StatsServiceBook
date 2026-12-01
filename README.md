@@ -62,7 +62,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 - The Stats page keeps the raw Strava `suffer_score` and estimated HR effort separate in its personal records and Top 10 selector. Estimated effort is calculated independently for every activity with HR data, including activities that also have an official Strava score.
 - **Climb detection** — finds every qualifying continuous climb on the route and marks each one on the map (blue segment); the climb card and a dedicated **Climbing analysis** chart open on the longest climb and share ‹ › arrows to flip between climbs. The analysis chart is a per-climb elevation profile with its x-axis running 0 → the climb's own distance (km), coloured by gradient band (HC >12%, Cat1 9–12%, Cat2 6–9%, Cat3 3–6%, Cat4 0–3%), plus avg/max gradient, climb distance, accumulated climb and route-position tiles. The **currently-selected** climb is also redrawn on the map in those same gradient colours (over a dark casing for legibility), in step with the switcher, while the other climbs stay plain blue. The map opens zoomed to the shown climb (use the "Full route" button to zoom back out to the whole ride). Sport-aware grade and gain thresholds are configurable via `STRAVA_MY_CLIMB_MIN_GAIN_*`, `STRAVA_MY_CLIMB_MIN_GRADE_*`, `STRAVA_MY_CLIMB_MIN_DISTANCE`, and `STRAVA_MY_CLIMB_DESCENT_RESET` in the config
 - **Gradient distribution** — a donut chart breaking the **whole activity's** distance down by gradient band (HC >12%, Cat1 9–12%, Cat2 6–9%, Cat3 3–6%, Cat4 0–3%, and flat/descending "Other"), using the same colours as the climbing-analysis chart. Built from the full GPX track (elevation smoothed into ~100 m blocks) or, for Strava-API activities, from the per-km splits. On desktop it sits next to the climbing analysis; on mobile it drops to its own row
-- Weather: temperature, feels-like, wind speed + direction, WMO code icon, precipitation — from [Open-Meteo](https://open-meteo.com/) per activity date + GPS location
+- Weather: temperature, feels-like, wind speed + direction, WMO code icon, precipitation — from [Open-Meteo](https://open-meteo.com/) per activity date + GPS location. Open-Meteo is preferred for activity temperature and weather details; device temperature is the fallback. The per-distance temperature graph still uses device samples when available. Activities whose GPS coordinates become available after detail backfill are retried automatically.
 
 **Club leaderboard**
 
@@ -70,13 +70,14 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 - **Monthly top 3 page** — `/strava/monthly.html` shows each club's three highest-distance athletes for the current calendar month and prior 11 months
 - Per-club sections: filtered-period tiles, Top 5 year athletes, single-activity highlights (fastest / longest / most elevation), this-year summary, all-time club totals
 - Scrape-only (browser session cookie — the Strava club API no longer exists); each daily run also **refreshes stored activities that an athlete edited on Strava** (elevation, distance, title, sport), so corrections show up on the leaderboard
+- When `STRAVA_SPORT_TYPE=Ride` is set, VirtualRide activities are included in the ride totals.
 - Accumulating store — deduplicated daily, filter back through full history
 
 **Personal stats**
 
 - KPI cards, year overview table, monthly breakdown chart, year-over-year km/month heatmap
 - **Annual Goals** — set a yearly Ride distance target; progress and year-end projection with monthly and weekly targets distributed by the previous year's activity pattern (equal split when no history is available)
-- **Personal records** — longest ride, most climbing, fastest avg speed, max speed, best VAM, most power, most energy (kJ), most steps (Walk/Hike), best week, best month by km and by count, longest streak — all-time across all sports; each record links to the activity
+- **Personal records** — longest ride, most climbing, fastest avg speed, max speed, best VAM, most power, most energy (kJ), most steps (Walk/Hike), best week, best month by km and by count, longest streak — follows the selected year and sport filters; each record links to the activity
 - **Top 10 leaderboard** — ranked table of your top 10 activities for a chosen metric (Distance, Moving time, Elevation, Avg speed, Max speed, Power, Work, VAM, Longest climb, Steps); dropdown to switch metric; default is Longest climb; respects sport + year filters; each row links to the activity detail page
 - **Month ‹/› navigation** — when a past year is selected, prev/next buttons let you browse month by month without opening the dropdown
 
@@ -185,7 +186,7 @@ The bike tracker also has forms for logging service, replacing or moving a part,
 | :--------------------------------------------------------------------------------------------------------------------------------: |
 | ![Club leaderboard dark](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/club-dashboard-dark.png) |
 
-> Screenshots are generated from sample data with `powershell -File test/make-screenshots.ps1` (Podman required). To capture them manually, run `node test/screenshot.mjs <output-dir>` against a running test container.
+> Screenshots are generated from sample data. On each version-tag release, CI refreshes the screenshots from the tagged code and commits the results to the default branch. To refresh them on demand, manually run the CI workflow with **Refresh screenshots** enabled; the selected ref is captured and its screenshots are committed to the default branch. Main page screenshots show the full page; modal and feature-detail screenshots remain focused crops. To capture them locally, run `powershell -File test/make-screenshots.ps1` (Podman required), or run `node test/screenshot.mjs <output-dir>` against a running test container.
 
 ## Quick start
 
@@ -275,6 +276,10 @@ Run functional tests:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\test\run-tests.ps1
 ```
+
+The runner executes read-only/mocked Playwright specs in parallel (3 workers by
+default), then runs specs that share writable CGI state with one worker. Adjust
+parallelism with `-ParallelWorkers`; use `-Spec <file>` to run one spec.
 
 The CI workflow publishes the latest browser-side JavaScript coverage report at [GitHub Pages](https://raczeja.github.io/StatsServiceBook/coverage/), alongside the [test reports](https://raczeja.github.io/StatsServiceBook/), the [30-day detailed test statistics](https://raczeja.github.io/StatsServiceBook/stats/), and [format-extensible normalized test statistics](https://raczeja.github.io/StatsServiceBook/reusable-stats/). CI uses the reusable [test statistics action](https://github.com/raczeja/test-stats-gh-pages-action), which accepts JUnit XML and Playwright JSON and links its GitHub Actions summary to the normalized statistics dashboard, and the generic [test report publisher](https://github.com/raczeja/test-report-gh-pages-action), which stages static HTML reports and can accommodate generated Allure reports. The coverage report measures first-party JavaScript statements executed while the Playwright functional tests run, including their clicks, filters, and other interactions. Repeated visits to the same page are merged so a statement is counted once and considered covered if any test executes it. This is statement coverage, not a measure of feature correctness; it excludes shell scripts and third-party libraries.
 

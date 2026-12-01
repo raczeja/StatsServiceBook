@@ -104,15 +104,16 @@ cat > "$WEB_DIR/activity.html" <<'HTML'
   .climb-prof-legend span{display:inline-flex;align-items:center;gap:.3rem}
   .climb-prof-legend i{width:.85rem;height:.85rem;border-radius:2px;display:inline-block;flex-shrink:0}
   /* Climbing analysis + gradient distribution sit side-by-side on desktop, stack on mobile. */
-  .climb-grade-row{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:flex-start}
-  .climb-grade-row>.box{margin:.5rem 0 1rem}
+  .climb-grade-row{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:stretch}
+  .climb-grade-row>.box{box-sizing:border-box;margin:.5rem 0 1rem}
   .climb-grade-row #climb-profile-box{flex:4 1 420px;min-width:0}
-  .climb-grade-row #grade-dist-box{flex:1 1 200px;min-width:0}
+  .climb-grade-row #grade-dist-box{flex:1 1 200px;min-width:200px}
   /* Cap the donut+legend cluster so it stays compact: side-by-side when the box is
      wide (gradient section shown alone), legend wrapping below the donut when the box
      is narrow (shown next to the climbing-analysis chart). */
   .grade-dist-wrap{display:flex;align-items:center;gap:.5rem .9rem;flex-wrap:wrap;max-width:430px}
   #svg-gradedist{width:150px;height:150px;flex:0 0 auto}
+  #svg-roaddist{width:150px;height:150px;flex:0 0 auto}
   .grade-dist-legend{display:flex;flex-direction:column;gap:.3rem;font-size:.76rem;color:var(--text-2);flex:1 1 150px;min-width:150px;max-width:230px}
   .grade-dist-legend .gd-row{display:flex;align-items:center;gap:.4rem}
   .grade-dist-legend i{width:.8rem;height:.8rem;border-radius:2px;flex-shrink:0}
@@ -974,7 +975,7 @@ function renderCards(d){
   if (d.kilojoules)        html += card("Work", Math.round(d.kilojoules) + " kJ");
   if (d.calories)          html += card("Calories", Math.round(d.calories));
   if (d.suffer_score != null) html += cardTip("Strava Relative Effort", Math.round(d.suffer_score), "Official score supplied by Strava’s activity data.");
-  if (d.average_temp != null || d.wind_speed != null) {
+  if (d.average_temp != null || d.wind_speed != null || d.weathercode != null || d.precipitation != null) {
     var _ts = d.temp_source;
     var _srcLabel = _ts === "archive"   ? '<span class="wx-src wx-arch" title="Weather archive — historical data from Open-Meteo for the activity location and time.">hist</span>'
                   : _ts === "forecast"  ? '<span class="wx-src wx-fcst" title="Weather forecast — near-future estimate, upgraded to archive after ~7 days.">fcst</span>'
@@ -995,6 +996,22 @@ function renderCards(d){
              : (wc >= 95 && wc <= 99)            ? '⛈️'
              : '🌡️';
     }
+    var _weatherDesc = '';
+    if (d.weathercode != null) {
+      var wc = d.weathercode;
+      _weatherDesc = wc === 0 ? 'Clear'
+        : wc === 1 ? 'Mainly clear'
+        : wc === 2 ? 'Partly cloudy'
+        : wc === 3 ? 'Overcast'
+        : (wc === 45 || wc === 48) ? 'Fog'
+        : (wc >= 51 && wc <= 57) ? 'Drizzle'
+        : (wc >= 61 && wc <= 67) ? 'Rain'
+        : (wc >= 71 && wc <= 77) ? 'Snow'
+        : (wc >= 80 && wc <= 82) ? 'Rain showers'
+        : (wc >= 85 && wc <= 86) ? 'Snow showers'
+        : (wc >= 95 && wc <= 99) ? 'Thunderstorm'
+        : 'Conditions';
+    }
     var _windArrow = '';
     if (d.wind_dir != null) {
       var dirs = ['↑','↗','→','↘','↓','↙','←','↖'];
@@ -1002,8 +1019,12 @@ function renderCards(d){
     }
     var _tempVal = d.average_temp != null ? (_wIcon ? _wIcon + ' ' : '') + Math.round(d.average_temp) + ' °C' + (d.apparent_temp != null && Math.round(d.apparent_temp) !== Math.round(d.average_temp) ? ' <span style="color:var(--text-4);font-size:.8rem">feels ' + Math.round(d.apparent_temp) + '°</span>' : '') + ' ' + _srcLabel : '';
     var _windVal = d.wind_speed != null ? _windArrow + ' ' + Math.round(d.wind_speed) + ' km/h' + (d.precipitation != null && d.precipitation > 0 ? ' <span style="color:var(--text-4);font-size:.8rem">💧' + (+d.precipitation).toFixed(1) + ' mm</span>' : '') : '';
+    var _weatherVal = !_tempVal && (_weatherDesc || (d.precipitation != null && d.precipitation > 0))
+      ? (_wIcon ? _wIcon + ' ' : '') + _weatherDesc + (d.precipitation > 0 ? ' <span style="color:var(--text-4);font-size:.8rem">💧' + (+d.precipitation).toFixed(1) + ' mm</span>' : '')
+      : '';
     if (_tempVal) html += '<div class="card"><div class="k">Temp</div><div class="v">' + _tempVal + '</div></div>';
     if (_windVal) html += '<div class="card"><div class="k">Wind</div><div class="v">' + _windVal + '</div></div>';
+    if (_weatherVal) html += '<div class="card"><div class="k">Weather</div><div class="v">' + _weatherVal + '</div></div>';
   }
   if (d.gear && d.gear.name) html += card("Gear", esc(d.gear.name));
   if (d.device_name)       html += card("Device", esc(d.device_name));
@@ -1592,7 +1613,7 @@ function fetchGpxText(url){
 
 // Fetch + parse ourselves to avoid leaflet-gpx's responseXML=null crash when
 // uhttpd serves .gpx without an XML Content-Type header.
-function renderGpxMap(gpxUrl, sport, maxSingleClimb){
+function renderGpxMap(gpxUrl, sport, maxSingleClimb, roadSegmentsOverride){
   var box = document.getElementById("map-box");
   if (typeof L === "undefined") {
     hideMapSpin();
@@ -1605,16 +1626,10 @@ function renderGpxMap(gpxUrl, sport, maxSingleClimb){
       var doc = (new DOMParser()).parseFromString(txt, "application/xml");
       var perr = doc.documentElement && doc.documentElement.nodeName === "parsererror";
       if (perr) { hideMapSpin(); box.innerHTML = '<div class="note">GPX not valid XML — first bytes: <code>' + txt.slice(0,120).replace(/</g,"&lt;") + '</code></div>'; return; }
-      var els = doc.getElementsByTagNameNS("*", "trkpt");
-      if (!els.length) els = doc.getElementsByTagNameNS("*", "rtept");
-      var trackPts = [], pts = [], i, el;
-      for (i = 0; i < els.length; i++) {
-        el = els[i];
-        var eleEl = el.getElementsByTagNameNS("*", "ele")[0];
-        var ele = eleEl ? parseFloat(eleEl.textContent) : null;
-        trackPts.push({lat:parseFloat(el.getAttribute("lat")), lon:parseFloat(el.getAttribute("lon")), ele:ele});
-        pts.push([trackPts[i].lat, trackPts[i].lon]);
-      }
+      var trackPts = parseTrackPoints(doc, gpxUrl);
+      var pts = [];
+      var i;
+      for (i = 0; i < trackPts.length; i++) pts.push([trackPts[i].lat, trackPts[i].lon]);
       if (!pts.length) { hideMapSpin(); box.innerHTML = '<div class="note">GPX has no track points.</div>'; return; }
       try {
         var map = L.map("map");
@@ -1715,6 +1730,94 @@ function haversineM(lat1, lon1, lat2, lon2) {
   var R = 6371000, dLat = (lat2-lat1)*Math.PI/180, dLon = (lon2-lon1)*Math.PI/180;
   var a = Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
   return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function textForElement(el, names){
+  if (!el) return "";
+  var wanted = {}, i, j;
+  for (i = 0; i < names.length; i++) wanted[names[i]] = true;
+  var all = el.getElementsByTagName("*");
+  for (j = 0; j < all.length; j++) {
+    var local = (all[j].localName || all[j].tagName || "").toLowerCase();
+    if (wanted[local]) {
+      var value = (all[j].textContent || "").trim().toLowerCase();
+      if (value) return value;
+    }
+  }
+  return "";
+}
+
+function normalizeRoadValue(value){
+  var v = (value || "").toLowerCase();
+  if (/^(1|asphalt|paved)$/.test(v)) return "paved";
+  if (/^(2|3|gravel|compacted|fine_gravel)$/.test(v)) return "gravel";
+  if (/^(4|5|dirt|ground|earth|sand|grass|mud|unpaved)$/.test(v)) return "unpaved";
+  if (/(asphalt|paved|concrete|sett|paving|tar|road)/.test(v)) return "paved";
+  if (/^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|service|living_street)$/.test(v)) return "paved";
+  if (/(gravel|compacted|fine_gravel|pebble)/.test(v)) return "gravel";
+  if (/(dirt|ground|earth|sand|grass|mud|unpaved)/.test(v)) return "unpaved";
+  if (/(trail|path|footway|track|cycleway|singletrack|mtb)/.test(v)) return "trail";
+  return "";
+}
+
+function classifyTrackPoint(pt, sport){
+  var metadata = textForElement(pt, ["surface","tracktype","road","highway","type"]);
+  var type = normalizeRoadValue(metadata);
+  if (type) return type;
+  return "";
+}
+
+function parseTrackPoints(doc, trackUrl){
+  var ext = String(trackUrl || "").toLowerCase();
+  var points = [];
+  if (ext.indexOf(".tcx") >= 0) {
+    var tps = doc.getElementsByTagNameNS("*", "Trackpoint");
+    if (!tps.length) tps = doc.getElementsByTagNameNS("*", "trackpoint");
+    for (var i = 0; i < tps.length; i++) {
+      var tp = tps[i];
+      var latEl = tp.getElementsByTagNameNS("*", "LatitudeDegrees")[0] || tp.getElementsByTagNameNS("*", "latitudedegrees")[0];
+      var lonEl = tp.getElementsByTagNameNS("*", "LongitudeDegrees")[0] || tp.getElementsByTagNameNS("*", "longitudedegrees")[0];
+      var eleEl = tp.getElementsByTagNameNS("*", "AltitudeMeters")[0] || tp.getElementsByTagNameNS("*", "alitudemeters")[0];
+      var timeEl = tp.getElementsByTagNameNS("*", "Time")[0];
+      var distEl = tp.getElementsByTagNameNS("*", "DistanceMeters")[0];
+      var lat = latEl ? parseFloat(latEl.textContent) : NaN;
+      var lon = lonEl ? parseFloat(lonEl.textContent) : NaN;
+      if (isFinite(lat) && isFinite(lon)) {
+        points.push({
+          lat: lat, lon: lon,
+          ele: eleEl ? parseFloat(eleEl.textContent) : null,
+          time: timeEl ? (new Date(timeEl.textContent).getTime()/1000) : null,
+          dist: distEl ? parseFloat(distEl.textContent) : null,
+          el: tp
+        });
+      }
+    }
+  } else {
+    var els = doc.getElementsByTagNameNS("*", "trkpt");
+    if (!els.length) els = doc.getElementsByTagNameNS("*", "rtept");
+    for (var j = 0; j < els.length; j++) {
+      var el = els[j];
+      var lat = parseFloat(el.getAttribute("lat")), lon = parseFloat(el.getAttribute("lon"));
+      var eleEl2 = el.getElementsByTagNameNS("*", "ele")[0];
+      var timeEl2 = el.getElementsByTagNameNS("*", "time")[0];
+      if (isFinite(lat) && isFinite(lon)) {
+        points.push({
+          lat: lat, lon: lon,
+          ele: eleEl2 ? parseFloat(eleEl2.textContent) : null,
+          time: timeEl2 ? (new Date(timeEl2.textContent).getTime()/1000) : null,
+          el: el
+        });
+      }
+    }
+  }
+  var cum = 0, prev = null;
+  for (var k = 0; k < points.length; k++) {
+    var p = points[k];
+    if (prev) cum += haversineM(prev.lat, prev.lon, p.lat, p.lon);
+    p.cum = (p.dist != null && isFinite(p.dist)) ? p.dist : cum;
+    prev = p;
+  }
+  return points;
 }
 
 // --- GPX elevation + heart rate + cadence charts (healthsync / scrape activities) -----
@@ -1981,7 +2084,8 @@ function renderGpxCharts(gpxUrl, maxHR, movingTime, sport, maxSingleClimb, detai
 
 function renderMap(d){
   // GPX path: healthsync activities — the GPX file is cached locally on the router.
-  if (d.gpx_file) { renderGpxMap(d.gpx_file, d.sport_type || d.type || "", d.max_single_climb || 0); return; }
+  var trackFile = d.gpx_file || d.tcx_file;
+  if (trackFile) { renderGpxMap(trackFile, d.sport_type || d.type || "", d.max_single_climb || 0, null); return; }
   var box = document.getElementById("map-box");
   var enc = d.map && (d.map.polyline || d.map.summary_polyline);
   if (!enc || typeof L === "undefined") {

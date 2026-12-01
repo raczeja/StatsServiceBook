@@ -377,6 +377,7 @@ function activityHrEffort(a){
 // ---- personal records -------------------------------------------------------
 function computeRecords(acts){
   var longest=null, longest_t=null, most_e=null, fastest=null, max_spd=null;
+  var coldest=null, hottest=null;
   var most_pow=null, most_kj=null, most_vam=null, most_steps=null, most_single_climb=null;
   var most_strava_effort=null, most_hr_effort=null;
   var weeks={}, months={}, months_count={}, dates={};
@@ -397,6 +398,14 @@ function computeRecords(acts){
     var mspd=(a.max_speed||0)*3.6;
     if(mspd>0&&(!max_spd||mspd>max_spd.spd))
       max_spd={spd:mspd,km:km,date:a.date,name:a.name,id:a.id};
+    var temp=a.average_temp;
+    if(temp!=null&&isFinite(Number(temp))){
+      temp=Number(temp);
+      if(!coldest||temp<coldest.temp)
+        coldest={temp:temp,km:km,date:a.date,name:a.name,id:a.id};
+      if(!hottest||temp>hottest.temp)
+        hottest={temp:temp,km:km,date:a.date,name:a.name,id:a.id};
+    }
     if(pow>0&&(!most_pow||pow>most_pow.pow))
       most_pow={pow:pow,km:km,s:s,date:a.date,name:a.name,id:a.id};
     if(kj>0&&(!most_kj||kj>most_kj.kj))
@@ -443,6 +452,7 @@ function computeRecords(acts){
   }
   return {
     longest:longest, longest_t:longest_t, most_e:most_e, fastest:fastest, max_spd:max_spd,
+    coldest:coldest, hottest:hottest,
     most_pow:most_pow, most_kj:most_kj, most_vam:most_vam, most_steps:most_steps,
     most_single_climb:most_single_climb, most_strava_effort:most_strava_effort,
     most_hr_effort:most_hr_effort,
@@ -478,7 +488,13 @@ var TOP10_METRICS = [
   {id:'strava_effort', label:'Strava Relative Effort', fn:function(a){var effort=activityHrEffort(a);return effort&&effort.source==='Strava Relative Effort'?effort.score:0;},
    fmt:function(v){return fmtInt(Math.round(v))+' pts';}},
   {id:'hr_effort_est', label:'Estimated HR effort', fn:function(a){return estimatedActivityHrEffort(a)||0;},
-   fmt:function(v){return fmtInt(Math.round(v))+' pts (est.)';}}
+   fmt:function(v){return fmtInt(Math.round(v))+' pts (est.)';}},
+  {id:'coldest', label:'Coldest', sort:'asc',
+   fn:function(a){var t=a.average_temp;if(t==null||!isFinite(Number(t)))return null;return Number(t);},
+   fmt:function(v){return Math.round(v)+' °C';}},
+  {id:'hottest', label:'Hottest',
+   fn:function(a){var t=a.average_temp;if(t==null||!isFinite(Number(t)))return null;return Number(t);},
+   fmt:function(v){return Math.round(v)+' °C';}}
 ];
 var _top10Acts = [];
 var _top10Inited = false;
@@ -493,7 +509,11 @@ function _getTop10Metric(){
 function _drawTop10(){
   var metric=_getTop10Metric();
   var sub=document.getElementById('top10Subtitle');
-  if(sub) sub.textContent='— '+metric.label;
+  if(sub){
+    var sportLabel=selSport&&selSport!=='All'?selSport:'All sports';
+    var yearLabel=!selYear||selYear==='all'?'All years':selYear;
+    sub.textContent='— '+metric.label+' · '+sportLabel+' · '+yearLabel;
+  }
   var tbl=document.getElementById('top10Table');
   if(!tbl) return;
   var scored=[];
@@ -513,10 +533,12 @@ function _drawTop10(){
   } else {
     _top10Acts.forEach(function(a){
       var v=metric.fn(a);
-      if(v>0) scored.push({a:a,v:v});
+      if(v>0||(metric.id==='coldest'||metric.id==='hottest')&&v!=null) scored.push({a:a,v:v});
     });
   }
-  scored.sort(function(x,y){return y.v-x.v;});
+  scored.sort(metric.sort==='asc'
+    ?function(x,y){return x.v-y.v;}
+    :function(x,y){return y.v-x.v;});
   var rows=scored.slice(0,10);
   var countEl=document.getElementById('top10Count');
   if(countEl) countEl.textContent=rows.length||'10';
@@ -563,7 +585,13 @@ function _drawTop10(){
   tbl.innerHTML='<div style="overflow-x:auto"><table><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div>';
 }
 function renderTop10(acts){
-  _top10Acts=acts;
+  // Apply the page filters defensively here too, so the Top section cannot
+  // accidentally include activities excluded by the sport/year selectors.
+  _top10Acts=(acts||[]).filter(function(a){
+    if(selSport&&selSport!=='All'&&a.sport_type!==selSport) return false;
+    if(selYear&&selYear!=='all'&&(!a.date||a.date.slice(0,4)!==String(selYear))) return false;
+    return true;
+  });
   var sel=document.getElementById('top10Sel');
   if(!sel) return;
   if(!_top10Inited){
@@ -907,7 +935,7 @@ function render(){
   }
   document.getElementById("dowSubtitle").innerHTML = "— selected sport · " + (isAll ? "all years" : selYear);
   document.getElementById("sportSubtitle").innerHTML = "— " + (isAll ? "all time"+(_period?" · "+_period:"") : selYear);
-  document.getElementById("recsSubtitle").innerHTML = "— all time · " + (selSport && selSport!=="All" ? esc(selSport) : "all sports");
+  document.getElementById("recsSubtitle").innerHTML = "— " + (isAll ? "all time" : esc(selYear)) + " · " + (selSport && selSport!=="All" ? esc(selSport) : "all sports");
   var f = filtered();
   var fyAll  = isAll ? f : filterYear(f, selYear);  // records, DOW, year table
   var fyYear = filterYear(f, yrStr);                // monthly breakdown
@@ -1147,7 +1175,7 @@ function render(){
       '<div class="empty">Need at least 2 years of data for comparison.</div>';
   }
 
-  // --- Personal records (all time, selected sport) ---
+  // --- Personal records (selected year and sport) ---
   var rec = computeRecords(fyAll);
   var ri  = [];
   function mkRec(l,v,s,lnk){
@@ -1180,6 +1208,12 @@ function render(){
   if(rec.max_spd)
     ri.push(mkRec("Max speed", rec.max_spd.spd.toFixed(1)+" km/h",
                   rec.max_spd.date+"  "+fmtKmD(rec.max_spd.km)+" km\n"+rec.max_spd.name, _aLink(rec.max_spd.id)));
+  if(rec.coldest)
+    ri.push(mkRec("Coldest", Math.round(rec.coldest.temp)+" °C",
+                  rec.coldest.date+"  "+fmtKmD(rec.coldest.km)+" km\n"+rec.coldest.name, _aLink(rec.coldest.id)));
+  if(rec.hottest)
+    ri.push(mkRec("Hottest", Math.round(rec.hottest.temp)+" °C",
+                  rec.hottest.date+"  "+fmtKmD(rec.hottest.km)+" km\n"+rec.hottest.name, _aLink(rec.hottest.id)));
   if(rec.most_pow)
     ri.push(mkRec("Most power", Math.round(rec.most_pow.pow)+" W",
                   rec.most_pow.date+"  "+fmtKmD(rec.most_pow.km)+" km\n"+rec.most_pow.name, _aLink(rec.most_pow.id)));

@@ -580,6 +580,8 @@ test.describe("stats-records", () => {
       "Most elevation",
       "Longest climb",
       "Fastest avg speed",
+      "Coldest",
+      "Hottest",
       "Best week",
       "Best month",
       "Most activities",
@@ -617,6 +619,22 @@ test.describe("stats-records", () => {
     expect(
       val && val.includes("km/h"),
       `expected "km/h" in Fastest avg speed, got: "${val}"`,
+    ).toBeTruthy();
+  });
+
+  test("coldest-temperature-is-negative", async () => {
+    const val = await getRecVal(page, "Coldest");
+    expect(
+      val && /^-\d+ °C$/.test(val),
+      `expected a negative °C value in Coldest, got: "${val}"`,
+    ).toBeTruthy();
+  });
+
+  test("hottest-temperature-is-29c", async () => {
+    const val = await getRecVal(page, "Hottest");
+    expect(
+      val && val.includes("29 °C"),
+      `expected "29 °C" in Hottest, got: "${val}"`,
     ).toBeTruthy();
   });
 
@@ -830,6 +848,27 @@ test.describe("stats-records", () => {
       !labels.some((l) => l.includes("Most steps")),
       `"Most steps" should be absent for Ride sport, got: ${JSON.stringify(labels)}`,
     ).toBeTruthy();
+  });
+
+  test("records-follow-year-and-sport-filters", async () => {
+    await page.selectOption("#yearSel", "2025");
+    await page.waitForTimeout(300);
+
+    const yearRecord = await getRecVal(page, "Longest distance");
+    const yearDetails = await page.$eval("#recs .rec .rs", (el) => el.textContent);
+    const yearSubtitle = await page.$eval("#recsSubtitle", (el) => el.textContent);
+    expect(yearRecord).toContain("84.1");
+    expect(yearDetails).toContain("2025-10-22");
+    expect(yearSubtitle).toContain("2025 · Ride");
+
+    await page.selectOption("#yearSel", "all");
+    await page.selectOption("#sportSel", "Run");
+    await page.waitForTimeout(300);
+
+    const runRecord = await getRecVal(page, "Longest distance");
+    const runSubtitle = await page.$eval("#recsSubtitle", (el) => el.textContent);
+    expect(runRecord).toContain("8.2");
+    expect(runSubtitle).toContain("all time · Run");
   });
 });
 
@@ -1413,6 +1452,32 @@ test.describe("stats-top10", () => {
     expect(n > 0, `expected rows after switching to distance, got ${n}`).toBeTruthy();
   });
 
+  test("top10-has-coldest-and-hottest-options", async () => {
+    const options = await page.$eval("#top10Sel", (el) =>
+      Array.from(el.options).map((item) => [item.value, item.textContent]),
+    );
+    expect(options).toContainEqual(["coldest", "Coldest"]);
+    expect(options).toContainEqual(["hottest", "Hottest"]);
+  });
+
+  test("top10-coldest-and-hottest-render-temperature-values", async () => {
+    await page.selectOption("#top10Sel", "coldest");
+    await page.waitForTimeout(100);
+    let values = await page.$$eval("#top10Table .top10-val", (els) =>
+      els.map((el) => el.textContent.trim()),
+    );
+    expect(values.length > 0, "expected coldest rows").toBeTruthy();
+    expect(values.every((v) => /-?\d+ °C/.test(v)), `unexpected coldest values: ${values}`).toBeTruthy();
+
+    await page.selectOption("#top10Sel", "hottest");
+    await page.waitForTimeout(100);
+    values = await page.$$eval("#top10Table .top10-val", (els) =>
+      els.map((el) => el.textContent.trim()),
+    );
+    expect(values.length > 0, "expected hottest rows").toBeTruthy();
+    expect(values.every((v) => /-?\d+ °C/.test(v)), `unexpected hottest values: ${values}`).toBeTruthy();
+  });
+
   test("top10-hr-effort-has-separate-official-and-estimated-options", async () => {
     const option = await page.$eval("#top10Sel", (el) =>
       Array.from(el.options).map((item) => [item.value, item.textContent]),
@@ -1554,6 +1619,27 @@ test.describe("stats-top10", () => {
     expect(
       text.includes("No data") || !text.includes("tbody"),
       `expected empty message for steps+Ride, got: "${text.slice(0, 80)}"`,
+    ).toBeTruthy();
+  });
+
+  test("top10-follows-year-and-sport-filters", async () => {
+    await page.selectOption("#sportSel", "Ride");
+    await page.selectOption("#yearSel", "2025");
+    await page.selectOption("#top10Sel", "distance");
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    const result = await page.evaluate(() => ({
+      subtitle: document.getElementById("top10Subtitle")?.textContent || "",
+      rows: Array.from(document.querySelectorAll("#top10Table tbody tr")).map((tr) =>
+        tr.children[1]?.textContent.trim()
+      ),
+    }));
+    expect(result.subtitle).toContain("Distance");
+    expect(result.subtitle).toContain("Ride");
+    expect(result.subtitle).toContain("2025");
+    expect(
+      result.rows.every((date) => date.startsWith("2025-")),
+      `expected Top 10 2025 dates only, got ${JSON.stringify(result.rows)}`,
     ).toBeTruthy();
   });
 });

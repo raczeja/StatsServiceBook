@@ -146,6 +146,7 @@ trap 'write_sync_status' EXIT
 _sc_norm_fail=0       # jq normalization failures on list pages (activities missing)
 _sc_cookie_expired=0  # session cookie expired mid detail-backfill
 _sc_layout_fail=0     # detail page layout change (parse produced no data)
+ADDED=0
 
 if [ "$IMPORT_ENABLED" != "0" ]; then
 
@@ -285,9 +286,6 @@ else
   log "store: +$ADDED new, ~$CHANGED updated, -$DELETED removed, $TOTAL_STORED total"
 fi
 
-run_weather_backfill "$STORE" "$WEATHER_CACHE" "$TMP" "$DETAIL_DIR" "$WEB_DIR"
-[ "${_rw_changed:-0}" -gt 0 ] && { log "weather: backfilled/upgraded ${_rw_changed} activities"; ADDED=$((ADDED + _rw_changed)); }
-
 # --- 3a. Reconcile detail files with the synced store ----------------------
 # Deleted activities: drop their cached detail JSON (it is web-served) and any
 # skip-list entry. Changed activities: invalidate the cached detail so section 3b
@@ -348,6 +346,8 @@ fi
 # shellcheck disable=SC1090
 . "$STRAVA_LIBDIR/strava-my-detail-backfill.sh"
 
+run_weather_backfill "$STORE" "$WEATHER_CACHE" "$TMP" "$DETAIL_DIR" "$WEB_DIR"
+[ "${_rw_changed:-0}" -gt 0 ] && { log "weather: backfilled/upgraded ${_rw_changed} activities"; ADDED=$((ADDED + _rw_changed)); }
 
 else
   log "import disabled (STRAVA_MY_IMPORT_ENABLED=0) — re-rendering from existing store"
@@ -567,7 +567,8 @@ if ls "$DETAIL_DIR"/*.json >/dev/null 2>&1; then
         suffer_score:           (.suffer_score // null),
         calories:               (.calories // null),
         gear_id:                (.gear.id // null),
-        gpx_file:               (.gpx_file // null)
+        gpx_file:               (.gpx_file // null),
+        tcx_file:               (.tcx_file // null)
       }) as $v
     | {($fileid): $v, ($d.id | tostring): $v}'
   # Fast path: one awk pass wraps each detail file as {"__f":<stem>,"__d":<payload>},
@@ -979,8 +980,9 @@ jq -s --arg generatedAt "$GENERATED_AT" \
           weighted_average_watts: (.weighted_average_watts // $e.weighted_average_watts),
           max_watts:              (.max_watts // $e.max_watts),
           kilojoules:             (.kilojoules // $e.kilojoules),
-          average_temp:           (.average_temp // $e.average_temp // $wctemp),
-          temp_source:            (if ($wc | type) == "object" and ($wc.t != null) then $wc.s else null end),
+          average_temp:           ($wctemp // .average_temp // $e.average_temp),
+          temp_source:            (if $wctemp != null then (if ($wc | type) == "object" then ($wc.s // "archive") else "archive" end)
+                                   elif .average_temp != null or $e.average_temp != null then "device" else null end),
           apparent_temp:          (if ($wc | type) == "object" then $wc.at else null end),
           wind_speed:             (if ($wc | type) == "object" then $wc.ws else null end),
           wind_dir:               (if ($wc | type) == "object" then $wc.wd else null end),
@@ -989,6 +991,7 @@ jq -s --arg generatedAt "$GENERATED_AT" \
           suffer_score:           (.suffer_score // $e.suffer_score),
           calories:               (.calories // $e.calories),
           gpx_file:               ($e.gpx_file // null),
+          tcx_file:               ($e.tcx_file // null),
           max_single_climb:       (if ($climbArr | length) > 0 then ([$climbArr[][0]] | max) else null end),
           climbs:                 (if ($climbArr | length) > 0 then ($climbArr | map({g: .[0], d: .[1]})) else null end),
           has_gps:                (if ($have[(.id | tostring)] // false) then ($gps_by_id[(.id | tostring)] // false) else null end),
@@ -1016,9 +1019,9 @@ log "wrote $WEB_DIR/index.html, $WEB_DIR/activity.html, $WEB_DIR/stats.html and 
 # shellcheck disable=SC1090
 . "$STRAVA_LIBDIR/strava-my-html-heatmap.sh"
 
-# Batch-limited caches (climbs, HR) may still have a backlog. Don't record the
+# Batch-limited caches (climbs, speed, road types, HR) may still have a backlog. Don't record the
 # scripts hash then, so the next run isn't skipped and keeps working through it.
-if [ "${_climbs_remaining:-0}" -gt 0 ] || [ "${_ms_remaining:-0}" -gt 0 ] || [ "${_hr_remaining:-0}" -gt 0 ]; then
+if [ "${_climbs_remaining:-0}" -gt 0 ] || [ "${_ms_remaining:-0}" -gt 0 ] || [ "${_hr_remaining:-0}" -gt 0 ] || [ "${_road_remaining:-0}" -gt 0 ]; then
   rm -f "$STATE_DIR/scripts.md5"
 else
   printf '%s\n' "$_scripts_md5" > "$STATE_DIR/scripts.md5"
