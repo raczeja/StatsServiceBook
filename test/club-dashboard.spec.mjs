@@ -300,12 +300,12 @@ test.describe("club-monthly-top-three", () => {
     page = await browser.newPage();
     page.on("pageerror", (e) => jsErrors.push(e));
     await page.goto(URLS.clubMonthly, { waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector(".month-group .club-month", { timeout: 10000 });
+    await page.waitForSelector(".club-month tbody tr", { timeout: 10000 });
     await page.evaluate(() => {
       DATA.clubs[0].activities.push(
-        { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999 },
-        { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000 },
-        { date: "2026-07-01", firstname: "Future", lastname: "R", distance: 999999 },
+        { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999, sport_type: "Run" },
+        { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000, sport_type: "Run" },
+        { date: "2026-07-01", firstname: "Future", lastname: "R", distance: 999999, sport_type: "Ride" },
       );
       render(new Date(2026, 6, 15));
     });
@@ -318,31 +318,29 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("renders-last-twelve-completed-months", async () => {
-    const months = await page.$$eval(".month-group > .month-heading", (els) => els.map((el) => el.textContent));
+    const months = await page.locator(".club-month tbody tr").evaluateAll((els) =>
+      els.map((el) => el.querySelector("td").textContent),
+    );
     expect(months).toHaveLength(12);
     expect(months[0]).toBe("June 2026");
     expect(months[11]).toBe("July 2025");
   });
 
-  test("monthly-ranking-sums-athlete-distance-and-limits-to-three", async () => {
-    const june = page.locator(".month-group").filter({ has: page.locator(".month-heading", { hasText: "June 2026" }) });
-    const rows = await june.locator("tbody tr").evaluateAll((els) =>
-      els.map((el) => Array.from(el.querySelectorAll("td")).map((td) => td.textContent.trim())),
-    );
-    expect(rows).toHaveLength(3);
-    expect(rows[0][1]).toBe("Alex R");
-    expect(rows[0][2]).toBe("150.4 km");
-    expect(rows[1][1]).toBe("Marta K");
-    expect(rows[2][1]).toBe("Noah L");
+  test("monthly-table-has-running-and-cycling-top-three-columns", async () => {
+    const headers = await page.locator(".club-month thead th").allTextContents();
+    expect(headers).toEqual(["Month", "🏃 Running Top 3", "🚴 Cycling Top 3"]);
+
+    const june = page.locator(".club-month tbody tr").filter({ has: page.locator("td:first-child", { hasText: "June 2026" }) });
+    expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Marta K", "2. Noah L"]);
+    expect(await june.locator("td").nth(2).locator(".rank-entry").allTextContents()).toEqual(["1. Alex R", "2. Marta K", "3. Noah L"]);
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {
-    const july = page.locator(".month-group").filter({ has: page.locator(".month-heading", { hasText: "July 2025" }) });
-    expect(await july.locator("tbody tr").first().textContent()).toContain("Window Start");
-    expect(await july.locator("tbody tr").count()).toBe(1);
-    const text = (await page.locator(".month-group").allTextContents()).join(" ");
-    expect(text).not.toContain("Future");
-    expect(text).not.toContain("Too Old");
+    const july = page.locator(".club-month tbody tr").filter({ has: page.locator("td:first-child", { hasText: "July 2025" }) });
+    expect(await july.locator("td").nth(1).textContent()).toContain("Window Start");
+    const text = await page.locator(".club-month").allTextContents();
+    expect(text.join(" ")).not.toContain("Future");
+    expect(text.join(" ")).not.toContain("Too Old");
   });
 
   test("monthly-page-links-back-to-leaderboard", async () => {
