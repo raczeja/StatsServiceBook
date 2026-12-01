@@ -22,7 +22,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | Page                  | URL                            | What it shows                                                                                                |
 | --------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | **Club leaderboard**  | `/strava/`                     | Monthly/yearly distance ranking for your Strava club, filterable by year and month                           |
-| **Monthly club top 3** | `/strava/monthly.html`         | Per-club table of the last 12 completed months, with Running and Cycling top-three columns                 |
+| **Monthly club top 3** | `/strava/monthly.html`         | One table of the last 12 completed months, with one top-three column per club                              |
 | **My Activities**     | `/strava/me/`                  | Sortable activity table with year/month/sport filters, bests strip, and monthly bar charts                   |
 | **Activity detail**   | `/strava/me/activity.html`     | Stat cards, interactive route map (Leaflet + OSM), per-km splits, elevation, HR, cadence, temperature charts, gradient-distribution donut |
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
@@ -68,7 +68,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 **Club leaderboard**
 
 - Month/year filter, multiple clubs (`STRAVA_CLUB_IDS`), ranked by distance with avg speed
-- **Monthly top 3 page** — `/strava/monthly.html` shows a compact per-club table for the last 12 completed calendar months, with separate Running and Cycling top-three columns
+- **Monthly top 3 page** — `/strava/monthly.html` shows one table for the last 12 completed calendar months, with a month column and one top-three-by-distance column per club
 - Per-club sections: filtered-period tiles, Top 5 year athletes, single-activity highlights (fastest / longest / most elevation), this-year summary, all-time club totals
 - Scrape-only (browser session cookie — the Strava club API no longer exists); each daily run also **refreshes stored activities that an athlete edited on Strava** (elevation, distance, title, sport), so corrections show up on the leaderboard
 - When `STRAVA_SPORT_TYPE=Ride` is set, VirtualRide activities are included in the ride totals.

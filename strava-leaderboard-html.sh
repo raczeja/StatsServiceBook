@@ -613,21 +613,21 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   .meta{color:var(--text-3);font-size:.85rem;margin:.75rem 0 1rem}
   .nav{margin:.75rem 0 1rem;display:flex;flex-wrap:wrap;gap:.4rem}
   .nav a{padding:.4rem .75rem;background:var(--accent);color:#fff;text-decoration:none;border-radius:.4rem;font-size:.85rem;font-weight:600}
-  .club-month{margin:1.5rem 0 2rem}
-  .club-heading{display:flex;align-items:center;gap:.5rem;font-size:1.1rem;margin-bottom:.6rem}
-  .club-heading img{width:1.6rem;height:1.6rem;border-radius:50%;object-fit:cover}
   .table-wrap{overflow-x:auto;border:1px solid var(--border-2);border-radius:1rem;background:var(--surface)}
-  table{border-collapse:separate;border-spacing:0;width:100%;min-width:620px}
+  table{border-collapse:separate;border-spacing:0;width:100%;min-width:max-content}
   th,td{padding:.55rem .8rem;text-align:left;border-right:1px solid var(--border-2);border-bottom:1px solid var(--border-2);vertical-align:top}
   th{font-weight:650;font-size:1rem;color:var(--text);background:var(--surface)}
-  th:first-child,td:first-child{width:150px;font-weight:650}
+  thead th:not(:first-child),tbody td:not(:first-child){min-width:220px}
+  th:first-child,td:first-child{width:150px;min-width:130px;font-weight:650;position:sticky;left:0;background:var(--surface);z-index:1}
   th:last-child,td:last-child{border-right:0}
   tbody tr:last-child td{border-bottom:0}
+  .club-head{display:flex;align-items:center;gap:.45rem}
+  .club-head small{display:block;color:var(--text-3);font-size:.75rem;font-weight:400}
   .rank-list{display:grid;gap:.2rem}
   .rank-entry{white-space:nowrap}
   .rank{display:inline-block;min-width:1.35rem;color:var(--text)}
   .empty{color:var(--text-3)}
-  @media(max-width:600px){body{margin:1rem auto;padding:0 .6rem}th,td{padding:.45rem .55rem}th:first-child,td:first-child{width:100px}}
+  @media(max-width:600px){body{margin:1rem auto;padding:0 .6rem}th,td{padding:.45rem .55rem}thead th:not(:first-child),tbody td:not(:first-child){min-width:190px}th:first-child,td:first-child{width:100px;min-width:90px}}
   .error{color:#c62828}
 </style>
 <script src="offline.js"></script>
@@ -646,11 +646,6 @@ var DATA=null;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];});}
-function fmtKm(m){
-  var k=Math.round((m||0)/100)/10;
-  var s=k>=1000?Math.round(k).toString():k.toFixed(1);
-  return s.replace(/\B(?=(\d{3})+(?!\d))/g," ");
-}
 function hasLetter(s){return !!(s&&s.replace(/[\s.,\-]/g,"").length>0);}
 function pickLastname(a,b){return hasLetter(a)?a:(hasLetter(b)?b:a);}
 function buildAthReg(acts){
@@ -678,16 +673,16 @@ function monthWindow(now){
   }
   return months;
 }
-function sportBucket(sport){
+function clubSportIcon(sport){
   sport=String(sport||"").toLowerCase();
-  if(sport==="run")return "run";
-  if(sport==="ride"||sport==="virtualride")return "ride";
-  return "";
+  if(sport.indexOf("cycl")>=0)return "🚴";
+  if(sport.indexOf("run")>=0)return "🏃";
+  return "🏆";
 }
-function topThree(acts,month,bucket,n2p){
+function topThree(acts,month,n2p){
   var map={};
   acts.forEach(function(a){
-    if(!a.date||a.date.slice(0,7)!==month||sportBucket(a.sport_type)!==bucket)return;
+    if(!a.date||a.date.slice(0,7)!==month)return;
     var key=athKey(a,n2p);
     if(!map[key])map[key]={firstname:a.firstname||"",lastname:a.lastname||"",distance:0};
     else map[key].lastname=pickLastname(map[key].lastname,a.lastname||"");
@@ -709,25 +704,27 @@ function render(now){
   var months=monthWindow(now||new Date());
   var start=months[months.length-1].key;
   var clubs=DATA.clubs||[];
-  var html="";
-  clubs.forEach(function(club){
+  var clubData=clubs.map(function(club){
     var acts=club.activities||[];
-    var n2p=buildAthReg(acts);
     var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
-    html+='<section class="club-month"><h2 class="club-heading">'+
-      (club.club&&club.club.profile_medium?'<img src="'+esc(club.club.profile_medium)+'" alt="">':"")+
-      esc(title)+'</h2><div class="table-wrap"><table><thead><tr>'+
-      '<th>Month</th><th>🏃 Running Top 3</th><th>🚴 Cycling Top 3</th>'+
-      '</tr></thead><tbody>';
-    months.forEach(function(month){
-      html+='<tr><td>'+esc(month.label)+'</td><td>'+
-        rankList(topThree(acts,month.key,"run",n2p))+'</td><td>'+
-        rankList(topThree(acts,month.key,"ride",n2p))+'</td></tr>';
-    });
-    html+='</tbody></table></div></section>';
+    return {activities:acts,n2p:buildAthReg(acts),title:title,sport:club.club&&club.club.sport_type||""};
   });
+  var html='<div class="table-wrap"><table class="monthly-table"><thead><tr><th>Month</th>';
+  clubData.forEach(function(club){
+    html+='<th><div class="club-head"><span>'+clubSportIcon(club.sport)+'</span><span>'+
+      esc(club.title)+'<small>Top 3 by distance</small></span></div></th>';
+  });
+  html+='</tr></thead><tbody>';
+  months.forEach(function(month){
+    html+='<tr><th scope="row">'+esc(month.label)+'</th>';
+    clubData.forEach(function(club){
+      html+='<td>'+rankList(topThree(club.activities,month.key,club.n2p))+'</td>';
+    });
+    html+='</tr>';
+  });
+  html+='</tbody></table></div>';
   board.innerHTML=html;
-  meta.textContent="Top three athletes by distance per sport · Last 12 completed calendar months · "+clubs.length+" club(s) · from "+start;
+  meta.textContent="Top three athletes by distance for each club · Last 12 completed calendar months · "+clubs.length+" club(s) · from "+start;
 }
 function loadData(){
   return fetch("activities.json",{cache:"no-cache"})

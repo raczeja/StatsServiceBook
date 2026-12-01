@@ -300,8 +300,19 @@ test.describe("club-monthly-top-three", () => {
     page = await browser.newPage();
     page.on("pageerror", (e) => jsErrors.push(e));
     await page.goto(URLS.clubMonthly, { waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector(".club-month tbody tr", { timeout: 10000 });
+    await page.waitForSelector(".monthly-table tbody tr", { timeout: 10000 });
     await page.evaluate(() => {
+      const runningClub = JSON.parse(JSON.stringify(DATA.clubs[0]));
+      runningClub.clubId = "654321";
+      runningClub.club.name = "Sample Running Club";
+      runningClub.club.sport_type = "running";
+      runningClub.activities = [
+        { date: "2026-06-02", firstname: "Runner One", lastname: "A", distance: 35000, sport_type: "Run" },
+        { date: "2026-06-10", firstname: "Runner One", lastname: "A", distance: 50000, sport_type: "Run" },
+        { date: "2026-06-11", firstname: "Runner Two", lastname: "B", distance: 40000, sport_type: "Run" },
+        { date: "2026-06-12", firstname: "Runner Three", lastname: "C", distance: 20000, sport_type: "Run" },
+      ];
+      DATA.clubs.push(runningClub);
       DATA.clubs[0].activities.push(
         { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999, sport_type: "Run" },
         { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000, sport_type: "Run" },
@@ -318,27 +329,31 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("renders-last-twelve-completed-months", async () => {
-    const months = await page.locator(".club-month tbody tr").evaluateAll((els) =>
-      els.map((el) => el.querySelector("td").textContent),
+    const months = await page.locator(".monthly-table tbody tr").evaluateAll((els) =>
+      els.map((el) => el.querySelector("th[scope=row]").textContent),
     );
     expect(months).toHaveLength(12);
     expect(months[0]).toBe("June 2026");
     expect(months[11]).toBe("July 2025");
   });
 
-  test("monthly-table-has-running-and-cycling-top-three-columns", async () => {
-    const headers = await page.locator(".club-month thead th").allTextContents();
-    expect(headers).toEqual(["Month", "🏃 Running Top 3", "🚴 Cycling Top 3"]);
+  test("one-table-has-one-top-three-column-per-club", async () => {
+    expect(await page.locator(".monthly-table").count()).toBe(1);
+    const headers = await page.locator(".monthly-table thead th").allTextContents();
+    expect(headers).toHaveLength(await page.evaluate(() => DATA.clubs.length + 1));
+    expect(headers[0]).toBe("Month");
+    expect(headers[1]).toContain("Sample Cycling Club");
+    expect(headers[2]).toContain("Sample Running Club");
 
-    const june = page.locator(".club-month tbody tr").filter({ has: page.locator("td:first-child", { hasText: "June 2026" }) });
-    expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Marta K", "2. Noah L"]);
-    expect(await june.locator("td").nth(2).locator(".rank-entry").allTextContents()).toEqual(["1. Alex R", "2. Marta K", "3. Noah L"]);
+    const june = page.locator(".monthly-table tbody tr").filter({ has: page.locator("th[scope=row]", { hasText: "June 2026" }) });
+    expect(await june.locator("td").nth(0).locator(".rank-entry").allTextContents()).toEqual(["1. Alex R", "2. Marta K", "3. Noah L"]);
+    expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Runner One A", "2. Runner Two B", "3. Runner Three C"]);
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {
-    const july = page.locator(".club-month tbody tr").filter({ has: page.locator("td:first-child", { hasText: "July 2025" }) });
-    expect(await july.locator("td").nth(1).textContent()).toContain("Window Start");
-    const text = await page.locator(".club-month").allTextContents();
+    const july = page.locator(".monthly-table tbody tr").filter({ has: page.locator("th[scope=row]", { hasText: "July 2025" }) });
+    expect(await july.locator("td").nth(0).textContent()).toContain("Window Start");
+    const text = await page.locator(".monthly-table").allTextContents();
     expect(text.join(" ")).not.toContain("Future");
     expect(text.join(" ")).not.toContain("Too Old");
   });
