@@ -326,6 +326,9 @@ BODY="$TMP/body.html"
     printf '<style>'
     printf 'body{margin:0;padding:0;background:#fafafa;font-family:Arial,Helvetica,sans-serif;color:#222}'
     printf '.w{max-width:620px;margin:0 auto;padding:20px 16px}'
+    if [ "$_mode" = "quarterly" ]; then
+        printf '.w{max-width:1000px}'
+    fi
     printf '.hd{background:#fc4c02;color:#fff;padding:28px 32px;border-radius:6px 6px 0 0}'
     printf '.hd h1{margin:0 0 6px;font-size:21px;font-weight:700;letter-spacing:-.3px}'
     printf '.hd p{margin:0;font-size:16px;opacity:.92}'
@@ -367,32 +370,50 @@ _TDR='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;
 
 if [ "$_mode" = "quarterly" ]; then
     ACTIVITIES_JSON="$WEB_DIR/activities.json"
+    _QTH='style="padding:8px 7px;background:#f2f2f2;color:#222;font-size:12px;font-weight:700;text-align:left;border:1px solid #ddd;vertical-align:top"'
+    _QTD='style="padding:7px;border:1px solid #ddd;font-size:12px;line-height:1.55;vertical-align:top"'
+    printf '<table class="quarterly-table" style="width:100%%;border-collapse:collapse"><thead><tr><th %s>Month</th>' \
+        "$_QTH" >> "$BODY"
     old_IFS="$IFS"; IFS=","
-    _quarter_month="$_quarter_month_start"
+    for club_id in $CLUB_IDS; do
+        club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
+        [ -n "$club_id" ] || continue
+        club_name=""
+        club_sport=""
+        if [ -f "$ACTIVITIES_JSON" ]; then
+            club_name="$(jq -r --arg id "$club_id" \
+                '.clubs[] | select(.clubId == $id) | (.club.name // empty) | @html' \
+                "$ACTIVITIES_JSON" 2>/dev/null || true)"
+            club_sport="$(jq -r --arg id "$club_id" \
+                '.clubs[] | select(.clubId == $id) | (.club.sport_type // empty)' \
+                "$ACTIVITIES_JSON" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+        fi
+        club_name="${club_name:-Club $club_id}"
+        case "$club_sport" in
+            *cycl*) _club_icon="🚴" ;;
+            *run*)  _club_icon="🏃" ;;
+            *)      _club_icon="🏆" ;;
+        esac
+        printf '<th %s><span>%s %s</span><br><span style="font-size:10px;font-weight:400;color:#666">Top 3 by distance</span></th>' \
+            "$_QTH" "$_club_icon" "$club_name" >> "$BODY"
+    done
+    printf '</tr></thead><tbody>\n' >> "$BODY"
+
+    _quarter_month="$TARGET_MONTH"
     _quarter_month_index=1
     while [ "$_quarter_month_index" -le "$_quarter_month_count" ]; do
         _quarter_month_label="$(_month_name "${_quarter_month#*-}") ${_quarter_month%%-*}"
-        printf '<div style="padding:12px 16px;background:#eee;color:#222;font-size:15px;font-weight:700">%s</div>\n' \
-            "$_quarter_month_label" >> "$BODY"
+        printf '<tr><th %s>%s</th>' "$_QTH" "$_quarter_month_label" >> "$BODY"
         for club_id in $CLUB_IDS; do
             club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
             [ -n "$club_id" ] || continue
-            club_name=""
-            if [ -f "$ACTIVITIES_JSON" ]; then
-                club_name="$(jq -r --arg id "$club_id" \
-                    '.clubs[] | select(.clubId == $id) | (.club.name // empty) | @html' \
-                    "$ACTIVITIES_JSON" 2>/dev/null || true)"
-            fi
-            club_name="${club_name:-Club $club_id}"
-            printf '<div class="cn">%s</div>\n' "$club_name" >> "$BODY"
-
             NDJSON="$STATE_DIR/activities_${club_id}.ndjson"
-            if [ ! -f "$NDJSON" ]; then
-                printf '<p class="nd">Activity store not found.</p>\n' >> "$BODY"
-                continue
-            fi
             _safe_ndjson="$TMP/safe_ndjson_${club_id}.ndjson"
-            grep '^{.*}$' "$NDJSON" > "$_safe_ndjson" 2>/dev/null || : > "$_safe_ndjson"
+            if [ -f "$NDJSON" ]; then
+                grep '^{.*}$' "$NDJSON" > "$_safe_ndjson" 2>/dev/null || : > "$_safe_ndjson"
+            else
+                : > "$_safe_ndjson"
+            fi
             _quarter_top="$TMP/quarter_${club_id}_${_quarter_month}.tsv"
             jq -rn \
                 --arg month "$_quarter_month" \
@@ -404,39 +425,34 @@ if [ "$_mode" = "quarterly" ]; then
                 | group_by(athleteKey)
                 | map({
                     name: ((.[0].firstname // "") + " " + ([.[].lastname // ""] | map(select(length > 0)) | first // "") | rtrimstr(" ")),
-                    dist: ([.[].distance // 0] | add // 0),
-                    count: length
+                    dist: ([.[].distance // 0] | add // 0)
                   })
                 | map(select(.dist > 0))
                 | sort_by(-.dist)
                 | .[0:3]
                 | to_entries[]
-                | [
-                    (.key + 1 | tostring),
-                    (.value.name | @html),
-                    ((.value.dist / 1000 * 10 | round) / 10 | tostring),
-                    (.value.count | tostring)
-                  ]
+                | [(.key + 1 | tostring), (.value.name | @html)]
                 | @tsv' \
                 "$_safe_ndjson" > "$_quarter_top" \
                 || log "WARNING: jq failed building quarterly top-three for club $club_id in $_quarter_month"
-            if [ ! -s "$_quarter_top" ]; then
-                printf '<p class="nd">No activities this month.</p>\n' >> "$BODY"
-                continue
+            printf '<td %s>' "$_QTD" >> "$BODY"
+            if [ -s "$_quarter_top" ]; then
+                while IFS="$(printf '\t')" read -r _rank _athlete; do
+                    [ -n "$_rank" ] || continue
+                    printf '<div style="white-space:nowrap">%s. %s</div>' \
+                        "$_rank" "$_athlete" >> "$BODY"
+                done < "$_quarter_top"
+            else
+                printf '<span style="color:#777">&mdash;</span>' >> "$BODY"
             fi
-            printf '<table><thead><tr><th %s>Rank</th><th %s>Athlete</th><th %s>Distance</th><th %s>Activities</th></tr></thead><tbody>\n' \
-                "$_TH" "$_TH" "$_THR" "$_THR" >> "$BODY"
-            while IFS="$(printf '\t')" read -r _rank _athlete _distance _count; do
-                [ -n "$_rank" ] || continue
-                printf '<tr><td %s>%s</td><td %s>%s</td><td %s>%s km</td><td %s>%s</td></tr>\n' \
-                    "$_TD" "$_rank" "$_TD" "$_athlete" "$_TDR" "$_distance" "$_TDR" "$_count" >> "$BODY"
-            done < "$_quarter_top"
-            printf '</tbody></table>\n' >> "$BODY"
+            printf '</td>' >> "$BODY"
         done
-        _quarter_month="$(_next_month "$_quarter_month")"
+        printf '</tr>\n' >> "$BODY"
+        _quarter_month="$(_previous_month "$_quarter_month")"
         _quarter_month_index=$((_quarter_month_index + 1))
     done
     IFS="$old_IFS"
+    printf '</tbody></table>\n' >> "$BODY"
 fi
 
 # --- Per-club leaderboard blocks ---------------------------------------------
