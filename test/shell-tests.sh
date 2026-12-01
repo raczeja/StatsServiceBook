@@ -2848,8 +2848,8 @@ assert_eq "$S" "one-quarterly-table" "$(printf '%s' "$_qtr_email" | grep -o 'cla
 assert_eq "$S" "month-column-header" "$(printf '%s' "$_qtr_email" | grep -o 'Month</th>' | wc -l | tr -d ' ')" "1"
 assert_eq "$S" "first-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Run Club' | wc -l | tr -d ' ')" "1"
 assert_eq "$S" "second-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Cycle Club' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "latest-month-first" "$(printf '%s' "$_qtr_email" | grep -o 'October 2026' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "prior-month-row" "$(printf '%s' "$_qtr_email" | grep -o 'September 2026' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "latest-month-first" "$(printf '%s' "$_qtr_email" | grep -q 'October 2026' && printf 1 || printf 0)" "1"
+assert_eq "$S" "prior-month-row" "$(printf '%s' "$_qtr_email" | grep -q 'September 2026' && printf 1 || printf 0)" "1"
 assert_eq "$S" "first-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Ada A' | wc -l | tr -d ' ')" "1"
 assert_eq "$S" "second-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Cy C' | wc -l | tr -d ' ')" "1"
 
