@@ -2790,6 +2790,69 @@ assert_eq "$S" "merged-athlete-distance" "$(printf '%s' "$_qtr_top" | jq '.[0].d
 assert_eq "$S" "third-place-distance" "$(printf '%s' "$_qtr_top" | jq '.[2].dist')" "25000"
 assert_eq "$S" "outside-month-excluded" "$(printf '%s' "$_qtr_top" | jq '[.[] | select(.name | startswith("Outside"))] | length')" "0"
 
+# Verify the quarterly sender produces the same single Month + club-columns
+# table as the monthly leaderboard page.
+S="quarterly-email-table-layout"
+_qtr_email_dir="$TMP/qtr-email"
+_qtr_fakebin="$_qtr_email_dir/bin"
+_qtr_state="$_qtr_email_dir/state"
+_qtr_web="$_qtr_email_dir/web"
+mkdir -p "$_qtr_email_dir" "$_qtr_fakebin" "$_qtr_state" "$_qtr_web"
+_qtr_email_source="$(dirname "$0")/../strava-email-monthly.sh"
+_qtr_lib_source="$(dirname "$0")/../strava-lib.sh"
+[ -f "$_qtr_email_source" ] || _qtr_email_source="/usr/bin/strava-email-quarterly"
+[ -f "$_qtr_lib_source" ] || _qtr_lib_source="/usr/bin/strava-lib.sh"
+cp "$_qtr_email_source" "$_qtr_email_dir/strava-email-monthly.sh"
+cp "$_qtr_lib_source" "$_qtr_email_dir/strava-lib.sh"
+ln -s strava-email-monthly.sh "$_qtr_email_dir/strava-email-quarterly"
+cat > "$_qtr_fakebin/msmtp" <<'MSMTP'
+#!/bin/sh
+cat > "$STRAVA_EMAIL_CAPTURE"
+MSMTP
+cat > "$_qtr_fakebin/ln" <<'LN'
+#!/bin/sh
+exit 0
+LN
+chmod +x "$_qtr_fakebin/msmtp" "$_qtr_fakebin/ln"
+cat > "$_qtr_email_dir/config" <<EOF
+STRAVA_EMAIL_SMTP="smtps://localhost:465"
+STRAVA_EMAIL_USER="test@example.com:secret"
+STRAVA_EMAIL_QUARTERLY_TO="test@example.com"
+STRAVA_CLUB_IDS="101,202"
+STRAVA_STATE_DIR="$_qtr_state"
+STRAVA_WEB_DIR="$_qtr_web"
+EOF
+cat > "$_qtr_web/activities.json" <<'JSON'
+{"clubs":[
+  {"clubId":"101","club":{"name":"Run Club","sport_type":"running"}},
+  {"clubId":"202","club":{"name":"Cycle Club","sport_type":"cycling"}}
+]}
+JSON
+printf '%s\n' \
+    '{"firstSeen":"2026-10-01","firstname":"Ada","lastname":"A","distance":20000}' \
+    '{"firstSeen":"2026-09-01","firstname":"Bea","lastname":"B","distance":25000}' \
+    > "$_qtr_state/activities_101.ndjson"
+printf '%s\n' \
+    '{"firstSeen":"2026-10-01","firstname":"Cy","lastname":"C","distance":30000}' \
+    '{"firstSeen":"2026-09-01","firstname":"Dee","lastname":"D","distance":35000}' \
+    > "$_qtr_state/activities_202.ndjson"
+STRAVA_CONFIG="$_qtr_email_dir/config" \
+STRAVA_EMAIL_QUARTERLY_TEST=1 \
+STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=2 \
+STRAVA_EMAIL_QUARTERLY_TEST_END=2026-10 \
+STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/message.eml" \
+PATH="$_qtr_fakebin:$PATH" \
+    sh "$_qtr_email_dir/strava-email-quarterly" >/dev/null 2>&1
+_qtr_email="$(cat "$_qtr_email_dir/message.eml")"
+assert_eq "$S" "one-quarterly-table" "$(printf '%s' "$_qtr_email" | grep -o 'class="quarterly-table"' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "month-column-header" "$(printf '%s' "$_qtr_email" | grep -o 'Month</th>' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "first-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Run Club' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "second-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Cycle Club' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "latest-month-first" "$(printf '%s' "$_qtr_email" | grep -o 'October 2026' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "prior-month-row" "$(printf '%s' "$_qtr_email" | grep -o 'September 2026' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "first-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Ada A' | wc -l | tr -d ' ')" "1"
+assert_eq "$S" "second-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Cy C' | wc -l | tr -d ' ')" "1"
+
 # ── quarterly-email-schedule ──────────────────────────────────────────────────
 # Mirrors the scheduled-send date and three-month anchor checks in the emailer.
 S="quarterly-email-schedule"
