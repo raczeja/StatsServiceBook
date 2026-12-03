@@ -370,6 +370,33 @@ _THR='nowrap style="background:#fc4c02;color:#fff;padding:5px 6px;font-size:11px
 _TD='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;white-space:nowrap"'
 _TDR='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;text-align:right;white-space:nowrap"'
 
+_get_year_month_coverage() {
+    _gym_file="$1"
+    _gym_year="$2"
+    if ! _gym_json="$(jq -rn \
+        --arg year "$_gym_year" \
+        --arg merge "$MERGE_ATHLETES" \
+        --arg exclude "$EXCLUDE_ATHLETES" \
+        "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+        [inputs | applyMerge | select(notExcluded)
+         | select((.firstSeen // "") | test("^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$"))
+         | select(.firstSeen | startswith($year))
+         | .firstSeen[0:7]]
+        | unique | sort as $months
+        | [($months | length), ($months[0] // "")]
+        | @tsv' "$_gym_file" 2>/dev/null)"; then
+        log "WARNING: jq failed checking activity-month coverage for year $_gym_year"
+        _year_coverage_count=0
+        _year_first_month=""
+        return
+    fi
+    IFS="$(printf '\t')" read -r _gym_count _gym_first_month <<EOF
+$_gym_json
+EOF
+    _year_coverage_count="${_gym_count:-0}"
+    _year_first_month="${_gym_first_month:-}"
+}
+
 _render_podium_summary() {
     _ps_club_id="$1"
     _ps_ndjson="$2"
@@ -419,32 +446,12 @@ _render_podium_summary() {
 
     printf '<div style="padding:10px 12px;margin:8px 0;background:#f7f7f7;border:1px solid #eee;border-radius:4px">' >> "$BODY"
     printf '<div style="font-size:13px;font-weight:700;color:#222">%s</div>' "$_ps_club_name" >> "$BODY"
-    _ps_coverage="$(jq -rn \
-        --arg year "$TARGET_YEAR" \
-        --arg merge "$MERGE_ATHLETES" \
-        --arg exclude "$EXCLUDE_ATHLETES" \
-        "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
-        [inputs | applyMerge | select(notExcluded)
-         | select((.firstSeen // "") | test("^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$"))
-         | select(.firstSeen | startswith($year))
-         | .firstSeen[0:7]]
-        | unique | sort as $months
-        | [($months | length), ($months[0] // ""), ($months[-1] // "")]
-        | @tsv' "$_ps_ndjson" 2>/dev/null || true)"
-    IFS="$(printf '\t')" read -r _ps_month_count _ps_first_month _ps_last_month <<EOF
-$_ps_coverage
-EOF
-    if [ "${_ps_month_count:-0}" -gt 0 ] 2>/dev/null; then
-        _ps_first_label="$(_month_name "${_ps_first_month#*-}")"
-        _ps_last_label="$(_month_name "${_ps_last_month#*-}")"
-        if [ "$_ps_first_month" = "$_ps_last_month" ]; then
-            _ps_range="$_ps_first_label $TARGET_YEAR"
-        else
-            _ps_range="$_ps_first_label &ndash; $_ps_last_label $TARGET_YEAR"
-        fi
-        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Available activity data: %s (%s of 12 months)</div>' \
-            "$_ps_range" "$_ps_month_count" >> "$BODY"
-    else
+    _get_year_month_coverage "$_ps_ndjson" "$TARGET_YEAR"
+    if [ "$_year_coverage_count" -gt 0 ] && [ "$_year_coverage_count" -lt 12 ]; then
+        _ps_first_label="$(_month_name "${_year_first_month#*-}")"
+        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Data available since %s %s (%s of 12 months)</div>' \
+            "$_ps_first_label" "$TARGET_YEAR" "$_year_coverage_count" >> "$BODY"
+    elif [ "$_year_coverage_count" -eq 0 ]; then
         printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">No activity data recorded for %s.</div>' \
             "$TARGET_YEAR" >> "$BODY"
     fi
@@ -467,6 +474,10 @@ if [ "$_mode" = "quarterly" ]; then
     ACTIVITIES_JSON="$WEB_DIR/activities.json"
     _QTH='style="padding:8px 7px;background:#f2f2f2;color:#222;font-size:12px;font-weight:700;text-align:left;border:1px solid #ddd;vertical-align:top"'
     _QTD='style="padding:7px;border:1px solid #ddd;font-size:12px;line-height:1.55;vertical-align:top"'
+    _quarter_coverage_year=""
+    case "${TARGET_MONTH#*-}" in
+        12) _quarter_coverage_year="${TARGET_MONTH%%-*}" ;;
+    esac
     printf '<table class="quarterly-table" style="width:100%%;border-collapse:collapse"><thead><tr><th %s>Month</th>' \
         "$_QTH" >> "$BODY"
     old_IFS="$IFS"; IFS=","
@@ -489,8 +500,25 @@ if [ "$_mode" = "quarterly" ]; then
             *run*)  _club_icon="🏃" ;;
             *)      _club_icon="🏆" ;;
         esac
-        printf '<th %s><span>%s %s</span><br><span style="font-size:10px;font-weight:400;color:#666">Top 3 by distance</span></th>' \
-            "$_QTH" "$_club_icon" "$club_name" >> "$BODY"
+        _club_coverage_html=""
+        if [ -n "$_quarter_coverage_year" ]; then
+            _coverage_ndjson="$TMP/safe_coverage_${club_id}.ndjson"
+            NDJSON="$STATE_DIR/activities_${club_id}.ndjson"
+            if [ -f "$NDJSON" ]; then
+                grep '^{.*}$' "$NDJSON" > "$_coverage_ndjson" 2>/dev/null || : > "$_coverage_ndjson"
+            else
+                : > "$_coverage_ndjson"
+            fi
+            _get_year_month_coverage "$_coverage_ndjson" "$_quarter_coverage_year"
+            if [ "$_year_coverage_count" -gt 0 ] && [ "$_year_coverage_count" -lt 12 ]; then
+                _coverage_month_name="$(_month_name "${_year_first_month#*-}")"
+                _club_coverage_html="<small>Data available since $_coverage_month_name $_quarter_coverage_year ($_year_coverage_count of 12 months)</small>"
+            elif [ "$_year_coverage_count" -eq 0 ]; then
+                _club_coverage_html="<small>No activity data recorded for $_quarter_coverage_year.</small>"
+            fi
+        fi
+        printf '<th %s><span>%s %s<small>Top 3 by distance</small>%s</span></th>' \
+            "$_QTH" "$_club_icon" "$club_name" "$_club_coverage_html" >> "$BODY"
     done
     printf '</tr></thead><tbody>\n' >> "$BODY"
 

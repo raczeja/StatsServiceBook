@@ -2866,9 +2866,14 @@ printf '%s\n' \
     '{"firstSeen":"2026-02-04","firstname":"Bea","lastname":"B","distance":30000}' \
     '{"firstSeen":"2026-02-05","firstname":"Cy","lastname":"C","distance":20000}' \
     > "$_qtr_state/activities_101.ndjson"
-printf '%s\n' \
-    '{"firstSeen":"2025-10-01","firstname":"Cy","lastname":"C","distance":30000}' \
-    > "$_qtr_state/activities_202.ndjson"
+: > "$_qtr_state/activities_202.ndjson"
+_podium_month=1
+while [ "$_podium_month" -le 12 ]; do
+    _podium_month_key="$(printf '%02d' "$_podium_month")"
+    printf '{"firstSeen":"2026-%s-01","firstname":"Full","lastname":"Year","distance":10000}\n' \
+        "$_podium_month_key" >> "$_qtr_state/activities_202.ndjson"
+    _podium_month=$((_podium_month + 1))
+done
 STRAVA_CONFIG="$_qtr_email_dir/config" \
 STRAVA_EMAIL_TEST_YEAR=2026 \
 STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/yearly-message.eml" \
@@ -2876,10 +2881,23 @@ PATH="$_qtr_fakebin:$PATH" \
     sh "$_qtr_email_dir/strava-email-yearly" >/dev/null 2>&1
 _yearly_email="$(cat "$_qtr_email_dir/yearly-message.eml")"
 assert_eq "yearly-email-podium" "annual-summary-heading" "$(printf '%s' "$_yearly_email" | grep -q 'Annual Podium Points &middot; Top 3 by club' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "partial-year-range" "$(printf '%s' "$_yearly_email" | grep -q 'Available activity data: January &ndash; February 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "partial-year-start-month" "$(printf '%s' "$_yearly_email" | grep -q 'Data available since January 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "full-year-omits-start-month" "$(printf '%s' "$_yearly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
 assert_eq "yearly-email-podium" "annual-points-leader-and-places" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">0</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "third-place-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Cy C</td><td style="padding:3px;text-align:right;font-weight:700">3</td><td style="padding:3px;text-align:right">0</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "no-data-club-coverage" "$(printf '%s' "$_yearly_email" | grep -q 'No activity data recorded for 2026' && printf 1 || printf 0)" "1"
+
+# The quarterly email sent in January also shows start-month coverage for the
+# full previous calendar year, but omits it for a club with all 12 months.
+STRAVA_CONFIG="$_qtr_email_dir/config" \
+STRAVA_EMAIL_QUARTERLY_TEST=1 \
+STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=3 \
+STRAVA_EMAIL_QUARTERLY_TEST_END=2026-12 \
+STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/january-quarterly-message.eml" \
+PATH="$_qtr_fakebin:$PATH" \
+    sh "$_qtr_email_dir/strava-email-quarterly" >/dev/null 2>&1
+_january_quarterly_email="$(cat "$_qtr_email_dir/january-quarterly-message.eml")"
+assert_eq "january-quarterly-coverage" "partial-year-start-month" "$(printf '%s' "$_january_quarterly_email" | grep -q 'Data available since January 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
+assert_eq "january-quarterly-coverage" "full-year-omits-start-month" "$(printf '%s' "$_january_quarterly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
 
 # ── quarterly-email-schedule ──────────────────────────────────────────────────
 # Mirrors the scheduled-send date and three-month anchor checks in the emailer.

@@ -315,7 +315,23 @@ test.describe("club-monthly-top-three", () => {
         { date: "2026-05-03", firstname: "Runner Three", lastname: "C", distance: 30000, sport_type: "Run" },
         { date: "2026-05-04", firstname: "Runner One", lastname: "A", distance: 10000, sport_type: "Run" },
       ];
-      DATA.clubs.push(runningClub);
+      const fullYearClub = JSON.parse(JSON.stringify(DATA.clubs[0]));
+      fullYearClub.clubId = "987654";
+      fullYearClub.club.name = "Full Coverage Club";
+      fullYearClub.activities = [];
+      for (let offset = 0; offset < 12; offset++) {
+        const monthIndex = 6 + offset;
+        const year = 2025 + Math.floor(monthIndex / 12);
+        const month = String((monthIndex % 12) + 1).padStart(2, "0");
+        fullYearClub.activities.push({
+          date: `${year}-${month}-01`,
+          firstname: "Full",
+          lastname: "Year",
+          distance: 10000,
+          sport_type: "Ride",
+        });
+      }
+      DATA.clubs.push(runningClub, fullYearClub);
       DATA.clubs[0].activities.push(
         { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999, sport_type: "Run" },
         { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000, sport_type: "Run" },
@@ -375,6 +391,14 @@ test.describe("club-monthly-top-three", () => {
     expect(await card.locator(".podium-bar").count()).toBe(3);
     expect(await people.nth(0).locator(".podium-bar[role=img]").getAttribute("aria-label"))
       .toContain("1 first-place, 1 second-place, 0 third-place");
+  });
+
+  test("podium-summary-shows-start-month-only-for-partial-year", async () => {
+    const partialCard = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
+    expect(await partialCard.locator(".podium-coverage").textContent())
+      .toBe("Data available since May 2026 (2 of 12 months)");
+    const fullCard = page.locator(".podium-card").filter({ hasText: "Full Coverage Club" });
+    expect(await fullCard.locator(".podium-coverage").count()).toBe(0);
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {

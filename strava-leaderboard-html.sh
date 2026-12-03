@@ -638,6 +638,7 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   .podium-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.65rem}
   .podium-card{background:var(--surface);border:1px solid var(--border-2);border-radius:.7rem;padding:.7rem .8rem}
   .podium-club{font-size:.95rem;font-weight:700;margin:0 0 .55rem}
+  .podium-coverage{color:var(--text-3);font-size:.75rem;margin:-.35rem 0 .55rem}
   .podium-person{padding:.45rem 0;border-top:1px solid var(--border)}
   .podium-person-head{display:flex;align-items:center;gap:.5rem}
   .podium-rank{color:var(--text-3);font-weight:700;min-width:1.25rem}
@@ -731,17 +732,41 @@ function podiumLeaders(acts,months,n2p){
       ((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
     .slice(0,3);
 }
+function podiumCoverage(acts,months){
+  var covered={};
+  months.forEach(function(month){covered[month.key]=false;});
+  (acts||[]).forEach(function(activity){
+    if(!activity.date)return;
+    var key=activity.date.slice(0,7);
+    if(Object.prototype.hasOwnProperty.call(covered,key))covered[key]=true;
+  });
+  var count=Object.keys(covered).filter(function(key){return covered[key];}).length;
+  if(count===months.length)return null;
+  var first=null;
+  for(var i=months.length-1;i>=0;i--){
+    if(covered[months[i].key]){first=months[i];break;}
+  }
+  return {count:count,first:first};
+}
 function renderPodiumSummary(clubs,months){
   var html='<div class="podium-section"><h2 id="podium-heading">Podium standings</h2>'+
-    '<p class="podium-note">Top 3 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1.</p>'+
+    '<p class="podium-note">Top 3 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
     '<div class="podium-legend" aria-label="Bar chart legend">'+
     '<span><i class="podium-key podium-first"></i>1st-place points</span>'+
     '<span><i class="podium-key podium-second"></i>2nd-place points</span>'+
     '<span><i class="podium-key podium-third"></i>3rd-place points</span></div><div class="podium-grid">';
   clubs.forEach(function(club){
     var leaders=podiumLeaders(club.activities,months,club.n2p);
+    var coverage=podiumCoverage(club.activities,months);
     html+='<section class="podium-card" aria-label="'+esc(club.title)+' podium standings">'+
       '<h3 class="podium-club">'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
+    if(coverage){
+      if(coverage.first){
+        html+='<div class="podium-coverage">Data available since '+esc(coverage.first.label)+' ('+coverage.count+' of 12 months)</div>';
+      }else{
+        html+='<div class="podium-coverage">No activity data in the last 12 months.</div>';
+      }
+    }
     if(!leaders.length){
       html+='<div class="empty">No podium results in this period.</div>';
     }else{
