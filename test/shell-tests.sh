@@ -2859,12 +2859,12 @@ assert_eq "$S" "quarterly-email-no-annual-summary" "$(printf '%s' "$_qtr_email" 
 # The yearly email uses monthly podium finishes across the target year and
 # identifies the actual data coverage when fewer than 12 months are present.
 printf '%s\n' \
-    '{"firstSeen":"2026-01-03","firstname":"Ada","lastname":"A","distance":30000}' \
-    '{"firstSeen":"2026-01-04","firstname":"Bea","lastname":"B","distance":20000}' \
-    '{"firstSeen":"2026-01-05","firstname":"Cy","lastname":"C","distance":10000}' \
-    '{"firstSeen":"2026-02-03","firstname":"Ada","lastname":"A","distance":10000}' \
-    '{"firstSeen":"2026-02-04","firstname":"Bea","lastname":"B","distance":30000}' \
-    '{"firstSeen":"2026-02-05","firstname":"Cy","lastname":"C","distance":20000}' \
+    '{"firstSeen":"2026-01-03T08:30:00Z","firstname":"Ada","lastname":"A","distance":30000}' \
+    '{"firstSeen":"2026-01-04T08:30:00Z","firstname":"Bea","lastname":"B","distance":20000}' \
+    '{"firstSeen":"2026-01-05T08:30:00Z","firstname":"Cy","lastname":"C","distance":10000}' \
+    '{"firstSeen":"2026-02-03T08:30:00Z","firstname":"Ada","lastname":"A","distance":10000}' \
+    '{"firstSeen":"2026-02-04T08:30:00Z","firstname":"Bea","lastname":"B","distance":30000}' \
+    '{"firstSeen":"2026-02-05T08:30:00Z","firstname":"Cy","lastname":"C","distance":20000}' \
     > "$_qtr_state/activities_101.ndjson"
 : > "$_qtr_state/activities_202.ndjson"
 _podium_month=1
@@ -2883,6 +2883,8 @@ _yearly_email="$(cat "$_qtr_email_dir/yearly-message.eml")"
 assert_eq "yearly-email-podium" "annual-summary-heading" "$(printf '%s' "$_yearly_email" | grep -q 'Annual Podium Points &middot; Top 3 by club' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "partial-year-start-month" "$(printf '%s' "$_yearly_email" | grep -q 'Data available since January 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "full-year-omits-start-month" "$(printf '%s' "$_yearly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
+assert_eq "yearly-email-podium" "timestamp-dated-activities-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "full-year-athlete-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Full Year</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "annual-points-leader-and-places" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">0</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "third-place-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Cy C</td><td style="padding:3px;text-align:right;font-weight:700">3</td><td style="padding:3px;text-align:right">0</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td>' && printf 1 || printf 0)" "1"
 
