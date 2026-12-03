@@ -21,12 +21,14 @@
 #       0 9 1 1 *  /usr/bin/strava-email-yearly >> /var/log/strava-email-yearly.log 2>&1
 #     Recipients: STRAVA_EMAIL_YEARLY_TO (fallback: STRAVA_EMAIL_TO)
 #     Test override: STRAVA_EMAIL_TEST_YEAR=2025 /usr/bin/strava-email-yearly
-#     Content: club totals (km / acts / elevation / athletes / avg km/h),
-#              top-5 athletes ranked by distance, single-activity highlights.
+#     Content: annual podium-points summary, club totals (km / acts / elevation /
+#              athletes / avg km/h), top-5 athletes ranked by distance, and
+#              single-activity highlights.
 #
-#   strava-email-quarterly — emails the top 3 athletes by distance for every club
-#     and each of the previous three completed months, on configured quarterly
-#     dates. Recipients: STRAVA_EMAIL_QUARTERLY_TO.
+#   strava-email-quarterly — emails the top 3 athletes by distance for every
+#     club and each of the previous three completed months, on configured
+#     quarterly dates. Recipients:
+#     STRAVA_EMAIL_QUARTERLY_TO.
 #     Test override: STRAVA_EMAIL_QUARTERLY_TEST=1
 #       STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=5 /usr/bin/strava-email-quarterly.
 #
@@ -368,6 +370,99 @@ _THR='nowrap style="background:#fc4c02;color:#fff;padding:5px 6px;font-size:11px
 _TD='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;white-space:nowrap"'
 _TDR='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;text-align:right;white-space:nowrap"'
 
+_render_podium_summary() {
+    _ps_club_id="$1"
+    _ps_ndjson="$2"
+    _ps_club_name="$3"
+    _ps_rows="$TMP/podium_${_ps_club_id}.tsv"
+
+    jq -rn \
+        --arg year "$TARGET_YEAR" \
+        --arg merge "$MERGE_ATHLETES" \
+        --arg exclude "$EXCLUDE_ATHLETES" \
+        "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+        [inputs | applyMerge | select(notExcluded)
+         | select((.firstSeen // "") | test("^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$"))
+         | select(.firstSeen | startswith($year))]
+        | normArr as $all
+        | ($all | group_by((.firstSeen // "")[0:7])
+           | map(
+               group_by(athleteKey)
+               | map({
+                   key: (.[0] | athleteKey),
+                   name: ((.[0].firstname // "") + " " + ([.[].lastname // ""] | map(select(length > 0)) | first // "") | rtrimstr(" ")),
+                   distance: ([.[].distance // 0] | add // 0)
+                 })
+               | map(select(.distance > 0))
+               | sort_by(-.distance)
+               | .[0:3]
+               | to_entries
+               | map({key: .value.key, name: .value.name, place: (.key + 1)})
+             )
+           | add // [])
+        | group_by(.key)
+        | map({
+            name: .[0].name,
+            first: (map(select(.place == 1)) | length),
+            second: (map(select(.place == 2)) | length),
+            third: (map(select(.place == 3)) | length),
+            points: (map(if .place == 1 then 3 elif .place == 2 then 2 else 1 end) | add // 0)
+          })
+        | sort_by([-.points, -.first, -.second, -.third, (.name | ascii_downcase)])
+        | .[0:3]
+        | to_entries[]
+        | [(.key + 1 | tostring), (.value.name | @html), (.value.points | tostring),
+           (.value.first | tostring), (.value.second | tostring), (.value.third | tostring)]
+        | @tsv' \
+        "$_ps_ndjson" > "$_ps_rows" \
+        || log "WARNING: jq failed building podium summary for club $_ps_club_id"
+
+    printf '<div style="padding:10px 12px;margin:8px 0;background:#f7f7f7;border:1px solid #eee;border-radius:4px">' >> "$BODY"
+    printf '<div style="font-size:13px;font-weight:700;color:#222">%s</div>' "$_ps_club_name" >> "$BODY"
+    _ps_coverage="$(jq -rn \
+        --arg year "$TARGET_YEAR" \
+        --arg merge "$MERGE_ATHLETES" \
+        --arg exclude "$EXCLUDE_ATHLETES" \
+        "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+        [inputs | applyMerge | select(notExcluded)
+         | select((.firstSeen // "") | test("^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$"))
+         | select(.firstSeen | startswith($year))
+         | .firstSeen[0:7]]
+        | unique | sort as $months
+        | [($months | length), ($months[0] // ""), ($months[-1] // "")]
+        | @tsv' "$_ps_ndjson" 2>/dev/null || true)"
+    IFS="$(printf '\t')" read -r _ps_month_count _ps_first_month _ps_last_month <<EOF
+$_ps_coverage
+EOF
+    if [ "${_ps_month_count:-0}" -gt 0 ] 2>/dev/null; then
+        _ps_first_label="$(_month_name "${_ps_first_month#*-}")"
+        _ps_last_label="$(_month_name "${_ps_last_month#*-}")"
+        if [ "$_ps_first_month" = "$_ps_last_month" ]; then
+            _ps_range="$_ps_first_label $TARGET_YEAR"
+        else
+            _ps_range="$_ps_first_label &ndash; $_ps_last_label $TARGET_YEAR"
+        fi
+        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Available activity data: %s (%s of 12 months)</div>' \
+            "$_ps_range" "$_ps_month_count" >> "$BODY"
+    else
+        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">No activity data recorded for %s.</div>' \
+            "$TARGET_YEAR" >> "$BODY"
+    fi
+    printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Monthly podium points: 1st = 3, 2nd = 2, 3rd = 1.</div>' >> "$BODY"
+    if [ -s "$_ps_rows" ]; then
+        printf '<table style="width:100%%;border-collapse:collapse;font-size:10px"><thead><tr><th style="text-align:left;padding:3px">#</th><th style="text-align:left;padding:3px">Athlete</th><th style="text-align:right;padding:3px">Points</th><th style="text-align:right;padding:3px">1st</th><th style="text-align:right;padding:3px">2nd</th><th style="text-align:right;padding:3px">3rd</th></tr></thead><tbody>' >> "$BODY"
+        while IFS="$(printf '\t')" read -r _ps_rank _ps_athlete _ps_points _ps_first _ps_second _ps_third; do
+            [ -n "$_ps_rank" ] || continue
+            printf '<tr><td style="padding:3px">%s</td><td style="padding:3px">%s</td><td style="padding:3px;text-align:right;font-weight:700">%s</td><td style="padding:3px;text-align:right">%s</td><td style="padding:3px;text-align:right">%s</td><td style="padding:3px;text-align:right">%s</td></tr>' \
+                "$_ps_rank" "$_ps_athlete" "$_ps_points" "$_ps_first" "$_ps_second" "$_ps_third" >> "$BODY"
+        done < "$_ps_rows"
+        printf '</tbody></table>' >> "$BODY"
+    else
+        printf '<div style="font-size:11px;color:#777">&mdash; No podium results in this period.</div>' >> "$BODY"
+    fi
+    printf '</div>\n' >> "$BODY"
+}
+
 if [ "$_mode" = "quarterly" ]; then
     ACTIVITIES_JSON="$WEB_DIR/activities.json"
     _QTH='style="padding:8px 7px;background:#f2f2f2;color:#222;font-size:12px;font-weight:700;text-align:left;border:1px solid #ddd;vertical-align:top"'
@@ -453,6 +548,33 @@ if [ "$_mode" = "quarterly" ]; then
     done
     IFS="$old_IFS"
     printf '</tbody></table>\n' >> "$BODY"
+fi
+
+if [ "$_mode" = "yearly" ]; then
+    ACTIVITIES_JSON="$WEB_DIR/activities.json"
+    printf '<div style="padding:10px 0 4px"><div style="font-size:15px;font-weight:700;margin-bottom:3px">Annual Podium Points &middot; Top 3 by club</div>' >> "$BODY"
+    printf '<div style="font-size:11px;color:#666;margin-bottom:8px">Each month is ranked by distance. Points are awarded as 3 for 1st, 2 for 2nd, and 1 for 3rd; only months with activity data are counted.</div></div>' >> "$BODY"
+    old_IFS="$IFS"; IFS=","
+    for club_id in $CLUB_IDS; do
+        club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
+        [ -n "$club_id" ] || continue
+        club_name="Club $club_id"
+        if [ -f "$ACTIVITIES_JSON" ]; then
+            club_name="$(jq -r --arg id "$club_id" \
+                '.clubs[] | select(.clubId == $id) | (.club.name // empty) | @html' \
+                "$ACTIVITIES_JSON" 2>/dev/null || true)"
+            club_name="${club_name:-Club $club_id}"
+        fi
+        NDJSON="$STATE_DIR/activities_${club_id}.ndjson"
+        _safe_ndjson="$TMP/safe_podium_${club_id}.ndjson"
+        if [ -f "$NDJSON" ]; then
+            grep '^{.*}$' "$NDJSON" > "$_safe_ndjson" 2>/dev/null || : > "$_safe_ndjson"
+        else
+            : > "$_safe_ndjson"
+        fi
+        _render_podium_summary "$club_id" "$_safe_ndjson" "$club_name"
+    done
+    IFS="$old_IFS"
 fi
 
 # --- Per-club leaderboard blocks ---------------------------------------------
