@@ -311,6 +311,9 @@ test.describe("club-monthly-top-three", () => {
         { date: "2026-06-10", firstname: "Runner One", lastname: "A", distance: 50000, sport_type: "Run" },
         { date: "2026-06-11", firstname: "Runner Two", lastname: "B", distance: 40000, sport_type: "Run" },
         { date: "2026-06-12", firstname: "Runner Three", lastname: "C", distance: 20000, sport_type: "Run" },
+        { date: "2026-05-02", firstname: "Runner Two", lastname: "B", distance: 50000, sport_type: "Run" },
+        { date: "2026-05-03", firstname: "Runner Three", lastname: "C", distance: 30000, sport_type: "Run" },
+        { date: "2026-05-04", firstname: "Runner One", lastname: "A", distance: 10000, sport_type: "Run" },
       ];
       DATA.clubs.push(runningClub);
       DATA.clubs[0].activities.push(
@@ -348,6 +351,30 @@ test.describe("club-monthly-top-three", () => {
     const june = page.locator(".monthly-table tbody tr").filter({ has: page.locator("th[scope=row]", { hasText: "June 2026" }) });
     expect(await june.locator("td").nth(0).locator(".rank-entry").allTextContents()).toEqual(["1. Alex R", "2. Marta K", "3. Noah L"]);
     expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Runner One A", "2. Runner Two B", "3. Runner Three C"]);
+  });
+
+  test("podium-summary-shows-top-three-and-point-graphics", async () => {
+    const summaryBeforeTable = await page.evaluate(() => {
+      const summary = document.querySelector("#podium-summary");
+      const table = document.querySelector(".monthly-table");
+      return !!(summary.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(summaryBeforeTable).toBe(true);
+    expect(await page.locator("#podium-heading").textContent()).toBe("Podium standings");
+    expect(await page.locator(".podium-note").textContent()).toContain("last 12 completed months");
+
+    const card = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
+    const people = card.locator(".podium-person");
+    expect(await people.locator(".podium-name").allTextContents()).toEqual([
+      "Runner Two B", "Runner One A", "Runner Three C",
+    ]);
+    expect(await people.nth(0).locator(".podium-points").textContent()).toBe("5 pts");
+    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("1st: 1");
+    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("2nd: 1");
+    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("3rd: 0");
+    expect(await card.locator(".podium-bar").count()).toBe(3);
+    expect(await people.nth(0).locator(".podium-bar[role=img]").getAttribute("aria-label"))
+      .toContain("1 first-place, 1 second-place, 0 third-place");
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {

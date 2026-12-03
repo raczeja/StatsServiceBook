@@ -626,6 +626,26 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   .rank-list{display:grid;gap:.2rem}
   .rank-entry{white-space:nowrap}
   .rank{display:inline-block;min-width:1.35rem;color:var(--text)}
+  .podium-section{margin:1rem 0 1.5rem}
+  .podium-section h2{margin:.5rem 0 .25rem}
+  .podium-note{color:var(--text-3);font-size:.82rem;margin:0 0 .65rem}
+  .podium-legend{display:flex;flex-wrap:wrap;gap:.75rem;margin:.5rem 0 .75rem;font-size:.75rem;color:var(--text-3)}
+  .podium-legend span{display:inline-flex;align-items:center;gap:.3rem}
+  .podium-key{width:.65rem;height:.65rem;border-radius:2px;display:inline-block}
+  .podium-first{background:#d6a500}
+  .podium-second{background:#9aa8b5}
+  .podium-third{background:#b9784a}
+  .podium-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.65rem}
+  .podium-card{background:var(--surface);border:1px solid var(--border-2);border-radius:.7rem;padding:.7rem .8rem}
+  .podium-club{font-size:.95rem;font-weight:700;margin:0 0 .55rem}
+  .podium-person{padding:.45rem 0;border-top:1px solid var(--border)}
+  .podium-person-head{display:flex;align-items:center;gap:.5rem}
+  .podium-rank{color:var(--text-3);font-weight:700;min-width:1.25rem}
+  .podium-name{font-weight:600;overflow-wrap:anywhere}
+  .podium-points{margin-left:auto;color:var(--accent);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .podium-place-counts{display:flex;gap:.6rem;margin:.15rem 0 .3rem 1.75rem;color:var(--text-3);font-size:.72rem}
+  .podium-bar{display:flex;height:.55rem;overflow:hidden;border-radius:1rem;margin-left:1.75rem;background:var(--surface-2)}
+  .podium-bar span{height:100%;min-width:0}
   .empty{color:var(--text-3)}
   @media(max-width:600px){body{margin:1rem auto;padding:0 .6rem}th,td{padding:.45rem .55rem}thead th:not(:first-child),tbody td:not(:first-child){min-width:190px}th:first-child,td:first-child{width:100px;min-width:90px}}
   .error{color:#c62828}
@@ -636,12 +656,14 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
 <h1>📅 Monthly Club Top 3</h1>
 <div class="nav"><a href="index.html">🏆 Club leaderboard</a></div>
 <div class="meta" id="meta">Loading…</div>
+<section id="podium-summary" aria-labelledby="podium-heading"></section>
 <main id="board"></main>
 <script>
 "use strict";
 var MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 var meta=document.getElementById("meta");
 var board=document.getElementById("board");
+var podiumSummary=document.getElementById("podium-summary");
 var DATA=null;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
@@ -684,13 +706,66 @@ function topThree(acts,month,n2p){
   acts.forEach(function(a){
     if(!a.date||a.date.slice(0,7)!==month)return;
     var key=athKey(a,n2p);
-    if(!map[key])map[key]={firstname:a.firstname||"",lastname:a.lastname||"",distance:0};
+    if(!map[key])map[key]={key:key,firstname:a.firstname||"",lastname:a.lastname||"",distance:0};
     else map[key].lastname=pickLastname(map[key].lastname,a.lastname||"");
     map[key].distance+=Number(a.distance)||0;
   });
   return Object.keys(map).map(function(key){return map[key];})
     .sort(function(a,b){return b.distance-a.distance||((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
     .slice(0,3);
+}
+function podiumLeaders(acts,months,n2p){
+  var standings={};
+  months.forEach(function(month){
+    topThree(acts,month.key,n2p).forEach(function(person,index){
+      var row=standings[person.key];
+      if(!row)row=standings[person.key]={key:person.key,firstname:person.firstname,lastname:person.lastname,first:0,second:0,third:0,points:0};
+      else row.lastname=pickLastname(row.lastname,person.lastname);
+      if(index===0){row.first++;row.points+=3;}
+      else if(index===1){row.second++;row.points+=2;}
+      else{row.third++;row.points++;}
+    });
+  });
+  return Object.keys(standings).map(function(key){return standings[key];})
+    .sort(function(a,b){return b.points-a.points||b.first-a.first||b.second-a.second||b.third-a.third||
+      ((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
+    .slice(0,3);
+}
+function renderPodiumSummary(clubs,months){
+  var html='<div class="podium-section"><h2 id="podium-heading">Podium standings</h2>'+
+    '<p class="podium-note">Top 3 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1.</p>'+
+    '<div class="podium-legend" aria-label="Bar chart legend">'+
+    '<span><i class="podium-key podium-first"></i>1st-place points</span>'+
+    '<span><i class="podium-key podium-second"></i>2nd-place points</span>'+
+    '<span><i class="podium-key podium-third"></i>3rd-place points</span></div><div class="podium-grid">';
+  clubs.forEach(function(club){
+    var leaders=podiumLeaders(club.activities,months,club.n2p);
+    html+='<section class="podium-card" aria-label="'+esc(club.title)+' podium standings">'+
+      '<h3 class="podium-club">'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
+    if(!leaders.length){
+      html+='<div class="empty">No podium results in this period.</div>';
+    }else{
+      var maxPoints=leaders[0].points||1;
+      leaders.forEach(function(person,index){
+        var name=(person.firstname+" "+person.lastname).trim()||"Unknown athlete";
+        var contributions=[
+          {className:"podium-first",points:person.first*3},
+          {className:"podium-second",points:person.second*2},
+          {className:"podium-third",points:person.third}
+        ];
+        var barLabel=name+": "+person.first+" first-place, "+person.second+" second-place, "+person.third+" third-place finishes";
+        html+='<div class="podium-person"><div class="podium-person-head">'+
+          '<span class="podium-rank">'+(index+1)+'.</span><span class="podium-name">'+esc(name)+'</span>'+
+          '<strong class="podium-points">'+person.points+' pts</strong></div>'+
+          '<div class="podium-place-counts"><span>1st: '+person.first+'</span><span>2nd: '+person.second+'</span><span>3rd: '+person.third+'</span></div>'+
+          '<div class="podium-bar" role="img" aria-label="'+esc(barLabel)+'">'+
+          contributions.map(function(part){return '<span class="'+part.className+'" style="width:'+((part.points/maxPoints)*100).toFixed(1)+'%"></span>';}).join("")+
+          '</div></div>';
+      });
+    }
+    html+='</section>';
+  });
+  return html+'</div></div>';
 }
 function rankList(people){
   if(!people.length)return '<span class="empty">—</span>';
@@ -709,6 +784,7 @@ function render(now){
     var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
     return {activities:acts,n2p:buildAthReg(acts),title:title,sport:club.club&&club.club.sport_type||""};
   });
+  podiumSummary.innerHTML=renderPodiumSummary(clubData,months);
   var html='<div class="table-wrap"><table class="monthly-table"><thead><tr><th>Month</th>';
   clubData.forEach(function(club){
     html+='<th><div class="club-head"><span>'+clubSportIcon(club.sport)+'</span><span>'+
