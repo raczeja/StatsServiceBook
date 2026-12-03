@@ -379,8 +379,7 @@ _get_year_month_coverage() {
         --arg exclude "$EXCLUDE_ATHLETES" \
         "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
         [inputs | applyMerge | select(notExcluded)
-         | select((.firstSeen // "")[0:7] | test("^[0-9]{4}-(0[1-9]|1[0-2])$"))
-         | select(.firstSeen | startswith($year))
+         | select((.firstSeen // "") | startswith($year))
          | .firstSeen[0:7]]
         | unique | sort as $months
         | [($months | length), ($months[0] // "")]
@@ -409,8 +408,7 @@ _render_podium_summary() {
         --arg exclude "$EXCLUDE_ATHLETES" \
         "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
         [inputs | applyMerge | select(notExcluded)
-         | select((.firstSeen // "")[0:7] | test("^[0-9]{4}-(0[1-9]|1[0-2])$"))
-         | select(.firstSeen | startswith($year))]
+         | select((.firstSeen // "") | startswith($year))]
         | normArr as $all
         | ($all | group_by((.firstSeen // "")[0:7])
            | map(
