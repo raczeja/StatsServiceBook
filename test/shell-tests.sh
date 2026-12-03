@@ -1234,7 +1234,7 @@ cat > "$TMP/sc_norm_feed.json" << 'FEED'
 FEED
 
 _norm_parse() {
-    jq -c '
+jq -c '
     def _n: if (. == null or . == "") then 0 else tonumber end;
     def strip_html:
       [split("<")[0]] + [split("<")[1:][] | split(">")[1:] | join(">")] | join("");
@@ -5215,7 +5215,7 @@ assert_eq "$S" "redate-record-count-preserved" \
 
 # ── leaderboard-name-lb-patch ─────────────────────────────────────────────────
 # Mirrors the leaderboard endpoint name-patch step in strava-leaderboard.sh:
-# recursive-descent JSON parsing + "replace only if longer" update logic.
+# exact athlete-ID matching plus the conservative unique-first-name fallback.
 S="leaderboard-name-lb-patch"
 
 _lb_store="$TMP/lb_store.ndjson"
@@ -5230,6 +5230,10 @@ cat > "$_lb_store" << 'STORE'
 {"firstname":"Marek","lastname":"Wolski","firstSeen":"2026-10-01"}
 {"firstname":"Marek","lastname":"Dąbek","firstSeen":"2026-10-01"}
 {"firstname":"Marek","lastname":"","firstSeen":"2026-10-02"}
+{"firstname":"Michał","lastname":"","athlete_id":"777","firstSeen":"2026-10-02"}
+{"firstname":"Michał","lastname":"","athlete_id":"778","firstSeen":"2026-10-02"}
+{"firstname":"Michał","lastname":"","firstSeen":"2026-10-02"}
+{"firstname":"Ewa","lastname":"","athlete_id":"999","firstSeen":"2026-10-02"}
 STORE
 
 # Leaderboard endpoint JSON — deliberately nested under "data" to test recursive descent
@@ -5242,7 +5246,11 @@ cat > "$_lb_api_json" << 'JSON'
       {"athlete_firstname":"Nico","athlete_lastname":"Fontaine","distance":7000},
       {"athlete_firstname":"Piotr","athlete_lastname":"Zając","distance":99000},
       {"athlete_firstname":"Ola","athlete_lastname":"Kowalska","distance":42000},
-      {"athlete_firstname":"Marek","athlete_lastname":"Wolski","distance":55000}
+      {"athlete_firstname":"Marek","athlete_lastname":"Wolski","distance":55000},
+      {"athlete_id":777,"athlete_firstname":"Michał","athlete_lastname":"Kowalski"},
+      {"athlete_id_str":"778","athlete_firstname":"Michał","athlete_lastname":"Nowak"},
+      {"athlete_id":"999","athlete_firstname":"Ewa","athlete_lastname":"One"},
+      {"athlete_id":"999","athlete_firstname":"Ewa","athlete_lastname":"Two"}
     ],
     "last_week": [
       {"athlete_firstname":"pieczara","athlete_lastname":".","distance":74000}
@@ -5251,33 +5259,51 @@ cat > "$_lb_api_json" << 'JSON'
 }
 JSON
 
-_lb_names="$(jq -r '
-  try ([
-    .. | objects
-    | (.athlete_firstname // .first_name // "") as $fn
-    | (.athlete_lastname  // .last_name  // "") as $ln
-    | select(($fn | length) > 0 and ($ln | length) > 0)
-    | "\($fn)\t\($ln)"
-  ] | unique | .[]) catch ""
-' "$_lb_api_json" | sort -u)"
-
 _lb_nm_file="$TMP/lb_nm.json"
-printf '%s\n' "$_lb_names" \
-  | jq -Rs '[split("\n")[] | select(length > 0) | split("\t") | select(length == 2)]
-            | group_by(.[0]) | map(select(length == 1))
-            | map({(.[0][0]): .[0][1]}) | add // {}' \
-  > "$_lb_nm_file"
+ jq -c '
+  [
+    .. | objects
+    | (.athlete_firstname // .first_name // .firstname // .firstName // "") as $fn
+    | (.athlete_lastname  // .last_name  // .lastname  // .lastName  // "") as $ln
+    | ([.athlete_id, .athlete_id_str, .athleteId, .athleteId_str, .id]
+       | map(select((type == "string" and length > 0) or type == "number"))
+       | .[0] // "") as $id
+    | select(($fn | type) == "string" and ($ln | type) == "string"
+             and ($fn | length) > 0 and ($ln | length) > 0)
+    | {fn: $fn, ln: $ln, id: ($id | tostring)}
+  ]
+  | unique as $people
+  | {
+      by_id: (
+        $people | map(select(.id != "" and .id != "null"))
+        | group_by(.id)
+        | map(select((map(.ln) | unique | length) == 1))
+        | map({(.[0].id): .[0].ln}) | add // {}
+      ),
+      by_fn: (
+        $people | group_by(.fn)
+        | map(select((map(.ln) | unique | length) == 1))
+        | map({(.[0].fn): .[0].ln}) | add // {}
+      )
+    }
+' "$_lb_api_json" > "$_lb_nm_file"
 
 _lb_patched="$(jq -sc --argjson lm "$(cat "$_lb_nm_file")" '
+  def fillSurname($candidate):
+    if ($candidate | length) > ((.lastname // "") | length)
+        and ( ((.lastname // "") | length) == 0
+              or ( ((.lastname // "") | length) <= 2
+                   and ((.lastname // "") | ascii_downcase | .[0:1]) == ($candidate | ascii_downcase | .[0:1]) ) )
+    then . + {lastname: $candidate}
+    else . end;
+  ($lm.by_id // {}) as $id_map | ($lm.by_fn // {}) as $fn_map |
   ( [ .[] | select((.lastname // "" | length) > 2) | {fn: .firstname, ln: .lastname} ]
     | group_by(.fn) | map({(.[0].fn): ([.[].ln] | unique | length)}) | add // {} ) as $cnt |
-  [.[] | ($lm[.firstname] // "") as $c
-       | if ($cnt[.firstname] // 0) >= 2 then .
-         elif ($c | length) > ((.lastname // "") | length)
-             and ( ((.lastname // "") | length) == 0
-                   or ( ((.lastname // "") | length) <= 2
-                        and ((.lastname // "") | ascii_downcase | .[0:1]) == ($c | ascii_downcase | .[0:1]) ) )
-         then . + {lastname: $c}
+  [.[] | ((.athlete_id // "") | tostring) as $id
+       | ($id_map[$id] // "") as $by_id
+       | ($fn_map[.firstname] // "") as $by_fn
+       | if $by_id != "" then fillSurname($by_id)
+         elif $id == "" and ($cnt[.firstname] // 0) < 2 then fillSurname($by_fn)
          else . end] | .[]
 ' "$_lb_store")"
 
@@ -5322,11 +5348,27 @@ assert_eq "$S" "lb-ambiguous-firstname-blank-kept" \
     "$(printf '%s\n' "$_lb_patched" | jq -r 'select(.firstname=="Marek" and .lastname=="") | .firstname')" \
     "Marek"
 
+# ID matching resolves two athletes sharing a first name without cross-filling.
+assert_eq "$S" "michal-id-777-filled" \
+    "$(printf '%s\n' "$_lb_patched" | jq -r 'select(.athlete_id=="777") | .lastname')" \
+    "Kowalski"
+assert_eq "$S" "michal-id-778-filled" \
+    "$(printf '%s\n' "$_lb_patched" | jq -r 'select(.athlete_id=="778") | .lastname')" \
+    "Nowak"
+
+# Ambiguous endpoint IDs and ambiguous first-name-only rows are left untouched.
+assert_eq "$S" "ambiguous-id-not-filled" \
+    "$(printf '%s\n' "$_lb_patched" | jq -r 'select(.athlete_id=="999") | .lastname')" \
+    ""
+assert_eq "$S" "shared-firstname-without-id-not-filled" \
+    "$(printf '%s\n' "$_lb_patched" | jq -r 'select(.firstname=="Michał" and .athlete_id==null) | .lastname')" \
+    ""
+
 # Recursive descent found Kai and Nico even though data is nested under "data.current_week"
 assert_eq "$S" "recursive-descent-found-kai" \
-    "$(printf '%s' "$_lb_names" | grep -c 'Kai' || printf 0)" "1"
+    "$(jq '[.by_fn | has("Kai")] | any' "$_lb_nm_file")" "true"
 assert_eq "$S" "recursive-descent-found-nico" \
-    "$(printf '%s' "$_lb_names" | grep -c 'Nico' || printf 0)" "1"
+    "$(jq '[.by_fn | has("Nico")] | any' "$_lb_nm_file")" "true"
 
 # ── email-month-filter-names ───────────────────────────────────────────────────
 # Simulates the root cause of the regression: the store has old full-name entries

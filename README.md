@@ -71,6 +71,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 - **Monthly top 3 page** — `/strava/monthly.html` always shows per-club podium standings and a stacked points graphic for each top-three athlete across the last 12 completed calendar months, above the monthly table with one top-three-by-distance column per club. Clubs with fewer than 12 covered months show their first available month and coverage count. Podium scoring is 3 points for 1st, 2 for 2nd, and 1 for 3rd.
 - Per-club sections: filtered-period tiles, Top 5 year athletes, single-activity highlights (fastest / longest / most elevation), this-year summary, all-time club totals
 - Scrape-only (browser session cookie — the Strava club API no longer exists); each daily run also **refreshes stored activities that an athlete edited on Strava** (elevation, distance, title, sport), so corrections show up on the leaderboard
+- Missing surnames are recovered from the club leaderboard when available, matched by athlete ID to avoid confusing people with the same first name; ambiguous matches are left unchanged
 - When `STRAVA_SPORT_TYPE=Ride` is set, VirtualRide activities are included in the ride totals.
 - Accumulating store — deduplicated daily, filter back through full history
 

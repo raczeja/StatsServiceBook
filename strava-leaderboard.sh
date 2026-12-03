@@ -668,42 +668,68 @@ while IFS= read -r club_id; do
         "https://www.strava.com/clubs/$club_id/leaderboard" \
         -o "$_lb_json" 2>/dev/null \
         && jq -e '.' "$_lb_json" >/dev/null 2>&1; then
-      _lb_names="$(jq -r '
-        try ([
+      _lb_map_file="$TMP/lb_nm_${club_id}.json"
+      if ! jq -c '
+        [
           .. | objects
-          | (.athlete_firstname // .first_name // "") as $fn
-          | (.athlete_lastname  // .last_name  // "") as $ln
-          | select(($fn | length) > 0 and ($ln | length) > 0)
-          | "\($fn)\t\($ln)"
-        ] | unique | .[]) catch ""
-      ' "$_lb_json" 2>/dev/null | sort -u || true)"
-      log "club $club_id: leaderboard endpoint returned $(printf '%s\n' "$_lb_names" | grep -c . || printf 0) named athletes"
-      if [ -n "$_lb_names" ]; then
-        printf '%s\n' "$_lb_names" \
-          | jq -Rs '[split("\n")[] | select(length > 0) | split("\t") | select(length == 2)]
-                    | group_by(.[0]) | map(select(length == 1))
-                    | map({(.[0][0]): .[0][1]}) | add // {}' \
-          > "$TMP/lb_nm_${club_id}.json"
-        jq -sc --argjson lm "$(cat "$TMP/lb_nm_${club_id}.json")" '
+          | (.athlete_firstname // .first_name // .firstname // .firstName // "") as $fn
+          | (.athlete_lastname  // .last_name  // .lastname  // .lastName  // "") as $ln
+          | ([.athlete_id, .athlete_id_str, .athleteId, .athleteId_str, .id]
+             | map(select((type == "string" and length > 0) or type == "number"))
+             | .[0] // "") as $id
+          | select(($fn | type) == "string" and ($ln | type) == "string"
+                   and ($fn | length) > 0 and ($ln | length) > 0)
+          | {fn: $fn, ln: $ln, id: ($id | tostring)}
+        ]
+        | unique as $people
+        | {
+            by_id: (
+              $people | map(select(.id != "" and .id != "null"))
+              | group_by(.id)
+              | map(select((map(.ln) | unique | length) == 1))
+              | map({(.[0].id): .[0].ln}) | add // {}
+            ),
+            by_fn: (
+              $people | group_by(.fn)
+              | map(select((map(.ln) | unique | length) == 1))
+              | map({(.[0].fn): .[0].ln}) | add // {}
+            )
+          }
+      ' "$_lb_json" > "$_lb_map_file" 2>/dev/null; then
+        log "WARNING: club $club_id: jq failed building leaderboard name map"
+        printf '{"by_id":{},"by_fn":{}}\n' > "$_lb_map_file"
+      fi
+      _lb_id_count="$(jq '.by_id | length' "$_lb_map_file" 2>/dev/null || printf 0)"
+      _lb_name_count="$(jq '.by_fn | length' "$_lb_map_file" 2>/dev/null || printf 0)"
+      log "club $club_id: leaderboard endpoint returned $_lb_name_count unique names, $_lb_id_count ID matches"
+      if [ "$_lb_name_count" -gt 0 ] || [ "$_lb_id_count" -gt 0 ]; then
+        jq -sc --argjson lm "$(cat "$_lb_map_file")" '
+          def fillSurname($candidate):
+            if ($candidate | length) > ((.lastname // "") | length)
+                and ( ((.lastname // "") | length) == 0
+                      or ( ((.lastname // "") | length) <= 2
+                           and ((.lastname // "") | ascii_downcase | .[0:1]) == ($candidate | ascii_downcase | .[0:1]) ) )
+            then . + {lastname: $candidate}
+            else . end;
+          ($lm.by_id // {}) as $id_map | ($lm.by_fn // {}) as $fn_map |
+          # Prefer exact athlete-ID matches; use first-name matches only for
+          # id-less records. Ambiguous source IDs are omitted from by_id.
           # Ambiguity guard: if the store already knows this firstname maps to
           # two or more distinct full surnames (>2 chars), the firstname is
           # shared by different people — never auto-fill it from the single-name
           # leaderboard endpoint (which would merge them). Leave such entries be.
           ( [ .[] | select((.lastname // "" | length) > 2) | {fn: .firstname, ln: .lastname} ]
             | group_by(.fn) | map({(.[0].fn): ([.[].ln] | unique | length)}) | add // {} ) as $cnt |
-          [.[] | ($lm[.firstname] // "") as $c
-               | if ($cnt[.firstname] // 0) >= 2 then .
-                 elif ((.athlete_id // "") | tostring) == ""
-                     and ($c | length) > ((.lastname // "") | length)
-                     and ( ((.lastname // "") | length) == 0
-                           or ( ((.lastname // "") | length) <= 2
-                                and ((.lastname // "") | ascii_downcase | .[0:1]) == ($c | ascii_downcase | .[0:1]) ) )
-                 then . + {lastname: $c}
+          [.[] | ((.athlete_id // "") | tostring) as $id
+               | ($id_map[$id] // "") as $by_id
+               | ($fn_map[.firstname] // "") as $by_fn
+               | if $by_id != "" then fillSurname($by_id)
+                 elif $id == "" and ($cnt[.firstname] // 0) < 2 then fillSurname($by_fn)
                  else . end] | .[]
         ' "$CLUB_STORE" > "$TMP/store_lb_patched.ndjson" \
           && mv "$TMP/store_lb_patched.ndjson" "$CLUB_STORE" \
-          && log "club $club_id: applied leaderboard name patch (${_lb_any} truncated lastnames resolved)" \
-          || log "WARNING: club $club_id: leaderboard name patch jq failed"
+          && log "club $club_id: applied leaderboard name patch ($_lb_any truncated lastnames checked)" \
+          || log "WARNING: club $club_id: leaderboard name patch failed"
       fi
     else
       log "club $club_id: leaderboard endpoint unavailable or non-JSON (skipping name enrichment)"
