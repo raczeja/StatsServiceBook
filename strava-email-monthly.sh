@@ -403,6 +403,7 @@ _render_podium_summary() {
         --arg merge "$MERGE_ATHLETES" \
         --arg exclude "$EXCLUDE_ATHLETES" \
         "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+        try (
         [.[] | applyMerge | select(notExcluded)
          | select((.firstSeen // "") | startswith($year))]
         | normArr as $all
@@ -442,11 +443,21 @@ _render_podium_summary() {
              else [.] | implode end
            ) | join("")), (.value.points | tostring),
            (.value.first | tostring), (.value.second | tostring), (.value.third | tostring)]
-        | @tsv' \
+        | @tsv
+        ) catch ("__PODIUM_JQ_ERROR__: " + tostring)' \
         "$_ps_ndjson" > "$_ps_rows" 2> "$_ps_jq_error"; then
         _ps_jq_message="$(tr '\n' ' ' < "$_ps_jq_error")"
         log "WARNING: jq failed building podium summary for club $_ps_club_id: ${_ps_jq_message:-unknown jq error}"
         : > "$_ps_rows"
+    else
+        IFS= read -r _ps_jq_first < "$_ps_rows" || _ps_jq_first=""
+        case "$_ps_jq_first" in
+              __PODIUM_JQ_ERROR__:*)
+                  _ps_jq_message="${_ps_jq_first#__PODIUM_JQ_ERROR__: }"
+                  log "WARNING: jq failed building podium summary for club $_ps_club_id: $_ps_jq_message"
+                  : > "$_ps_rows"
+                  ;;
+        esac
     fi
 
     printf '<div style="padding:10px 12px;margin:8px 0;background:#f7f7f7;border:1px solid #eee;border-radius:4px">' >> "$BODY"
