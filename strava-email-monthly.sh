@@ -396,8 +396,9 @@ _render_podium_summary() {
     _ps_ndjson="$2"
     _ps_club_name="$3"
     _ps_rows="$TMP/podium_${_ps_club_id}.tsv"
+    _ps_jq_error="$TMP/podium_${_ps_club_id}.jq-error"
 
-    jq -rn \
+    if ! jq -rn \
         --arg year "$TARGET_YEAR" \
         --arg merge "$MERGE_ATHLETES" \
         --arg exclude "$EXCLUDE_ATHLETES" \
@@ -442,8 +443,11 @@ _render_podium_summary() {
            ) | join("")), (.value.points | tostring),
            (.value.first | tostring), (.value.second | tostring), (.value.third | tostring)]
         | @tsv' \
-        "$_ps_ndjson" > "$_ps_rows" \
-        || log "WARNING: jq failed building podium summary for club $_ps_club_id"
+        "$_ps_ndjson" > "$_ps_rows" 2> "$_ps_jq_error"; then
+        _ps_jq_message="$(tr '\n' ' ' < "$_ps_jq_error")"
+        log "WARNING: jq failed building podium summary for club $_ps_club_id: ${_ps_jq_message:-unknown jq error}"
+        : > "$_ps_rows"
+    fi
 
     printf '<div style="padding:10px 12px;margin:8px 0;background:#f7f7f7;border:1px solid #eee;border-radius:4px">' >> "$BODY"
     printf '<div style="font-size:13px;font-weight:700;color:#222">%s</div>' "$_ps_club_name" >> "$BODY"
