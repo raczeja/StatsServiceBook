@@ -398,13 +398,13 @@ _render_podium_summary() {
     _ps_rows="$TMP/podium_${_ps_club_id}.tsv"
     _ps_jq_error="$TMP/podium_${_ps_club_id}.jq-error"
 
-    if ! jq -sr \
+    if ! jq -rn \
         --arg year "$TARGET_YEAR" \
         --arg merge "$MERGE_ATHLETES" \
         --arg exclude "$EXCLUDE_ATHLETES" \
         "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
         try (
-        [.[] | applyMerge | select(notExcluded)
+        [inputs | applyMerge | select(notExcluded)
          | select((.firstSeen // "") | startswith($year))]
         | normArr as $all
         | ($all | group_by((.firstSeen // "")[0:7])
@@ -433,7 +433,7 @@ _render_podium_summary() {
         | sort_by([-.points, -.first, -.second, -.third, (.name | ascii_downcase)])
         | .[0:5]
         | to_entries[]
-        | [(.key + 1 | tostring), (.value.name | gsub("┼╗"; "Ż") | explode | map(
+        | [(.key + 1 | tostring), (.value.name | split("┼╗") | join("Ż") | explode | map(
              if . == 38 then "&amp;"
              elif . == 60 then "&lt;"
              elif . == 62 then "&gt;"
