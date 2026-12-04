@@ -398,12 +398,12 @@ _render_podium_summary() {
     _ps_rows="$TMP/podium_${_ps_club_id}.tsv"
     _ps_jq_error="$TMP/podium_${_ps_club_id}.jq-error"
 
-    if ! jq -rn \
+    if ! jq -sr \
         --arg year "$TARGET_YEAR" \
         --arg merge "$MERGE_ATHLETES" \
         --arg exclude "$EXCLUDE_ATHLETES" \
         "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
-        [inputs | applyMerge | select(notExcluded)
+        [.[] | applyMerge | select(notExcluded)
          | select((.firstSeen // "") | startswith($year))]
         | normArr as $all
         | ($all | group_by((.firstSeen // "")[0:7])
