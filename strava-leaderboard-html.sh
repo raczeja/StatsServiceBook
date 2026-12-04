@@ -730,7 +730,7 @@ function podiumLeaders(acts,months,n2p){
   return Object.keys(standings).map(function(key){return standings[key];})
     .sort(function(a,b){return b.points-a.points||b.first-a.first||b.second-a.second||b.third-a.third||
       ((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
-    .slice(0,3);
+    .slice(0,5);
 }
 function podiumCoverage(acts,months){
   var covered={};
@@ -750,7 +750,7 @@ function podiumCoverage(acts,months){
 }
 function renderPodiumSummary(clubs,months){
   var html='<div class="podium-section"><h2 id="podium-heading">Podium standings</h2>'+
-    '<p class="podium-note">Top 3 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
+    '<p class="podium-note">Top 5 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
     '<div class="podium-legend" aria-label="Bar chart legend">'+
     '<span><i class="podium-key podium-first"></i>1st-place points</span>'+
     '<span><i class="podium-key podium-second"></i>2nd-place points</span>'+

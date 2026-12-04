@@ -311,8 +311,8 @@ test.describe("club-monthly-top-three", () => {
         { date: "2026-06-10", firstname: "Runner One", lastname: "A", distance: 50000, sport_type: "Run" },
         { date: "2026-06-11", firstname: "Runner Two", lastname: "B", distance: 40000, sport_type: "Run" },
         { date: "2026-06-12", firstname: "Runner Three", lastname: "C", distance: 20000, sport_type: "Run" },
-        { date: "2026-05-02", firstname: "Runner Two", lastname: "B", distance: 50000, sport_type: "Run" },
-        { date: "2026-05-03", firstname: "Runner Three", lastname: "C", distance: 30000, sport_type: "Run" },
+        { date: "2026-05-02", firstname: "Runner Four", lastname: "D", distance: 50000, sport_type: "Run" },
+        { date: "2026-05-03", firstname: "Runner Five", lastname: "E", distance: 30000, sport_type: "Run" },
         { date: "2026-05-04", firstname: "Runner One", lastname: "A", distance: 10000, sport_type: "Run" },
       ];
       const fullYearClub = JSON.parse(JSON.stringify(DATA.clubs[0]));
@@ -369,7 +369,7 @@ test.describe("club-monthly-top-three", () => {
     expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Runner One A", "2. Runner Two B", "3. Runner Three C"]);
   });
 
-  test("podium-summary-shows-top-three-and-point-graphics", async () => {
+  test("podium-summary-shows-top-five-and-point-graphics", async () => {
     const summaryBeforeTable = await page.evaluate(() => {
       const summary = document.querySelector("#podium-summary");
       const table = document.querySelector(".monthly-table");
@@ -377,20 +377,21 @@ test.describe("club-monthly-top-three", () => {
     });
     expect(summaryBeforeTable).toBe(true);
     expect(await page.locator("#podium-heading").textContent()).toBe("Podium standings");
+    expect(await page.locator(".podium-note").textContent()).toContain("Top 5");
     expect(await page.locator(".podium-note").textContent()).toContain("last 12 completed months");
 
     const card = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
     const people = card.locator(".podium-person");
     expect(await people.locator(".podium-name").allTextContents()).toEqual([
-      "Runner Two B", "Runner One A", "Runner Three C",
+      "Runner One A", "Runner Four D", "Runner Five E", "Runner Two B", "Runner Three C",
     ]);
-    expect(await people.nth(0).locator(".podium-points").textContent()).toBe("5 pts");
+    expect(await people.nth(0).locator(".podium-points").textContent()).toBe("4 pts");
     expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("1st: 1");
-    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("2nd: 1");
-    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("3rd: 0");
-    expect(await card.locator(".podium-bar").count()).toBe(3);
+    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("2nd: 0");
+    expect(await people.nth(0).locator(".podium-place-counts").textContent()).toContain("3rd: 1");
+    expect(await card.locator(".podium-bar").count()).toBe(5);
     expect(await people.nth(0).locator(".podium-bar[role=img]").getAttribute("aria-label"))
-      .toContain("1 first-place, 1 second-place, 0 third-place");
+      .toContain("1 first-place, 0 second-place, 1 third-place");
   });
 
   test("podium-summary-shows-start-month-only-for-partial-year", async () => {

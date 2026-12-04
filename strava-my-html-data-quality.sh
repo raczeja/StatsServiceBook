@@ -66,29 +66,16 @@ read -r _body 2>/dev/null || true
 _type="$(printf '%s' "$_body" | jq -r '.type // empty' 2>/dev/null)"
 _to="$(printf '%s' "$_body" | jq -r '.email_to // empty' 2>/dev/null)"
 _period="$(printf '%s' "$_body" | jq -r '.period // empty' 2>/dev/null)"
-_months="$(printf '%s' "$_body" | jq -r '.months // empty' 2>/dev/null)"
 case "$_type" in
   monthly) _cmd=/usr/bin/strava-email-monthly; _penv=STRAVA_EMAIL_TEST_MONTH ;;
   weekly)  _cmd=/usr/bin/strava-email-weekly;  _penv=STRAVA_WEEKLY_TEST_MONTH ;;
   yearly)  _cmd=/usr/bin/strava-email-yearly;  _penv=STRAVA_EMAIL_TEST_YEAR ;;
-  quarterly) _cmd=/usr/bin/strava-email-quarterly; _penv=STRAVA_EMAIL_QUARTERLY_TEST_MONTHS ;;
   *) printf '{"ok":false,"error":"unknown email type"}\n'; exit 0 ;;
 esac
-if [ "$_type" = quarterly ] && [ -n "$_months" ]; then
-  case "$_months" in
-    [1-9]|[1-9][0-9]|1[01][0-9]|120) ;;
-    *) printf '{"ok":false,"error":"months must be a whole number from 1 to 120"}\n'; exit 0 ;;
-  esac
-fi
 [ -x "$_cmd" ] || { printf '{"ok":false,"error":"script not found"}\n'; exit 0; }
 set --
 [ -n "$_to"     ] && set -- "$@" "STRAVA_EMAIL_TEST_TO=$_to"
-if [ "$_type" = quarterly ]; then
-  [ -n "$_months" ] && set -- "$@" "$_penv=$_months"
-  set -- "$@" STRAVA_EMAIL_QUARTERLY_TEST=1
-else
-  [ -n "$_period" ] && set -- "$@" "$_penv=$_period"
-fi
+[ -n "$_period" ] && set -- "$@" "$_penv=$_period"
 if [ "$#" -gt 0 ]; then
   setsid env "$@" "$_cmd" < /dev/null > /dev/null 2>&1 &
 else
@@ -161,7 +148,7 @@ h2{font-size:1.1rem;margin:1rem 0 .5rem}.table-wrap{overflow-x:auto;border:1px s
 <article class="source email-sec" id="send-email-card" data-sid="send">
 <h2>Send email now</h2>
 <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:.6rem;margin:.4rem 0">
-  <div><label style="font-size:.8rem;color:var(--muted);display:block;margin-bottom:.2rem">Type</label><select id="email-type-sel" onchange="updatePeriodInput()"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly top 3</option><option value="yearly">Yearly</option></select></div>
+  <div><label style="font-size:.8rem;color:var(--muted);display:block;margin-bottom:.2rem">Type</label><select id="email-type-sel" onchange="updatePeriodInput()"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option></select></div>
   <div id="email-period-wrap" style="flex-shrink:0"><label style="font-size:.8rem;color:var(--muted);display:block;margin-bottom:.2rem">Period</label><input id="email-period-sel" type="month" style="width:9rem" oninput="_emailPeriodUserSet=true"></div>
   <div style="flex:1;min-width:160px"><label style="font-size:.8rem;color:var(--muted);display:block;margin-bottom:.2rem">Override recipients (optional)</label><input type="email" id="email-to-override" autocomplete="email" placeholder="you@example.com — leave empty for defaults" style="width:100%;box-sizing:border-box"></div>
   <button class="sync-btn" style="margin:0;flex-shrink:0" onclick="sendEmail()">&#9993; Send</button>
@@ -369,7 +356,7 @@ function saveCookie(){
 function emailCard(name,status){
   if(!status)return '';
   var now=Math.floor(Date.now()/1000),last=Number(status.lastSuccess)||0,age=last?now-last:null;
-  var staleLimit=(status.mode==='yearly'?370:status.mode==='quarterly'?100:status.mode==='monthly'?35:8)*86400;
+  var staleLimit=(status.mode==='yearly'?370:status.mode==='monthly'?35:8)*86400;
   var badge,cls;
   if(status.ok===false){badge='Failed';cls='bad';}
   else if(age!==null&&age>staleLimit){badge='Stale';cls='warn';}
@@ -381,7 +368,7 @@ function emailCard(name,status){
   return '<article class="source email-sec email-status-card" data-sid="'+esc(status.mode)+'"><h2>'+esc(name)+' <span class="badge '+cls+'">'+badge+'</span></h2><p>Latest attempt: '+stamp(status.lastAttempt)+'</p><p>Last successful send: '+stamp(status.lastSuccess)+'</p>'+detail+logsHtml+'</article>';
 }
 var EMAIL_SEC_KEY='ssb-email-sec';
-var EMAIL_SEC_DEFAULT=['send','weekly','monthly','quarterly','yearly'];
+var EMAIL_SEC_DEFAULT=['send','weekly','monthly','yearly'];
 function emailSections(){
   var wrap=document.getElementById('email-cards');
   return Array.prototype.filter.call(wrap.children,function(el){return el.classList.contains('email-sec');});
@@ -446,14 +433,13 @@ function injectEmailHandles(){
     var h=s.querySelector('h2');if(h)h.insertBefore(handle,h.firstChild);
   });
 }
-var EMAIL_STATUS_URLS={monthly:'../email-monthly-status.json',weekly:'../email-weekly-status.json',quarterly:'../email-quarterly-status.json',yearly:'../email-yearly-status.json'};
+var EMAIL_STATUS_URLS={monthly:'../email-monthly-status.json',weekly:'../email-weekly-status.json',yearly:'../email-yearly-status.json'};
 function _refreshEmailCards(){
   Promise.all([
     fetch('../email-monthly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
     fetch('../email-weekly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
-    fetch('../email-quarterly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
     fetch('../email-yearly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-  ]).then(function(vs){renderEmailSection(vs[0],vs[1],vs[3],vs[2]);});
+  ]).then(function(vs){renderEmailSection(vs[0],vs[1],vs[2]);});
 }
 function _pollEmailDone(type,prevAttempt,btn,statusEl){
   var url=EMAIL_STATUS_URLS[type],deadline=Date.now()+180000;
@@ -502,10 +488,6 @@ function updatePeriodInput(){
     label.textContent='Week';
     inp.type='week';inp.style.width='9rem';
     inp.value=isoWeekStr(now);
-  } else if(type==='quarterly'){
-    label.textContent='Number of months (1–120)';
-    inp.type='number';inp.min='1';inp.max='120';inp.step='1';inp.style.width='5rem';
-    inp.value='3';
   } else {
     label.textContent='Period';
     inp.type='month';inp.style.width='9rem';
@@ -521,7 +503,6 @@ function sendEmail(){
   var to=(toEl.value||'').trim();
   var _praw=(document.getElementById('email-period-sel').value||'').trim();
   var period=type==='weekly'?weekToMonth(_praw):_praw;
-  var months=Number(_praw);
   var statusEl=document.getElementById('send-email-status');
   var btn=document.querySelector('#send-email-card .sync-btn');
   toEl.classList.remove('invalid');
@@ -535,10 +516,6 @@ function sendEmail(){
       return;
     }
   }
-  if(type==='quarterly'&&(!Number.isInteger(months)||months<1||months>120)){
-    statusEl.className='err';statusEl.textContent='Choose a whole number of months from 1 to 120.';
-    return;
-  }
   if(btn){btn.disabled=true;btn.textContent='Sending…';}
   statusEl.className='';statusEl.textContent='';
   var prevAttempt=0;
@@ -547,8 +524,7 @@ function sendEmail(){
   .then(function(st){
     prevAttempt=st?Number(st.lastAttempt)||0:0;
     var body={type:type};if(to)body.email_to=to;
-    if(type==='quarterly')body.months=months;
-    else if(period&&_emailPeriodUserSet)body.period=period;
+    if(period&&_emailPeriodUserSet)body.period=period;
     return fetch('/cgi-bin/send-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   })
   .then(function(r){return r.json();})
@@ -563,11 +539,11 @@ function sendEmail(){
     statusEl.className='err';statusEl.textContent='Request failed: '+e.message;
   });
 }
-function renderEmailSection(monthly,weekly,yearly,quarterly){
+function renderEmailSection(monthly,weekly,yearly){
   var cards=document.getElementById('email-cards');
   cards.querySelectorAll('.email-status-card').forEach(function(card){card.parentNode.removeChild(card);});
   cards.insertAdjacentHTML('beforeend',
-    emailCard('Monthly email',monthly)+emailCard('Weekly email',weekly)+emailCard('Quarterly email',quarterly)+emailCard('Yearly email',yearly));
+    emailCard('Monthly email',monthly)+emailCard('Weekly email',weekly)+emailCard('Yearly email',yearly));
   var sec=document.getElementById('email-status');
   sec.style.display='';
   applyEmailOrder(emailOrder());
@@ -609,7 +585,7 @@ function render(data,statuses,lbData){
   document.getElementById('generated').textContent='Activity data generated: '+(data.generatedAt?new Date(data.generatedAt).toLocaleString():'not recorded');
   document.getElementById('sources').innerHTML=sourceCard('Strava',statuses.strava,'strava')+sourceCard('HealthSync',statuses.healthsync,'healthsync')+sourceCard('Club leaderboard',statuses.leaderboard,'leaderboard');
   renderCookieSection(data.scrapeMeta||null,lbData?lbData.scrapeMeta||null:null);
-  renderEmailSection(statuses.emailMonthly||null,statuses.emailWeekly||null,statuses.emailYearly||null,statuses.emailQuarterly||null);
+  renderEmailSection(statuses.emailMonthly||null,statuses.emailWeekly||null,statuses.emailYearly||null);
   renderActivityList(activities);
   document.querySelectorAll('.issue-filters input').forEach(function(input){
     input.addEventListener('change',function(){renderActivityList(activities);});
@@ -654,9 +630,8 @@ Promise.all([
   fetch('../activities.json',{cache:'no-cache'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
   fetch('../email-monthly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
   fetch('../email-weekly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
-  fetch('../email-quarterly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
   fetch('../email-yearly-status.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-]).then(function(values){render(values[0],{strava:values[1],healthsync:values[2],leaderboard:values[3],emailMonthly:values[5],emailWeekly:values[6],emailQuarterly:values[7],emailYearly:values[8]},values[4]);}).catch(function(error){document.getElementById('state').textContent='Could not load activity data: '+error.message;}).then(progressDone);
+]).then(function(values){render(values[0],{strava:values[1],healthsync:values[2],leaderboard:values[3],emailMonthly:values[5],emailWeekly:values[6],emailYearly:values[7]},values[4]);}).catch(function(error){document.getElementById('state').textContent='Could not load activity data: '+error.message;}).then(progressDone);
 updatePeriodInput();
 // Continuous poll: detect syncs triggered by cron while the page is open (GET, not HEAD — uhttpd compatibility)
 setInterval(function(){

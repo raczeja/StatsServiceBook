@@ -1,6 +1,5 @@
 #!/bin/sh
-# strava-email-monthly / strava-email-weekly / strava-email-yearly /
-# strava-email-quarterly — leaderboard emailer.
+# strava-email-monthly / strava-email-weekly / strava-email-yearly — leaderboard emailer.
 #
 # The same binary is installed under multiple names; behavior is selected by name:
 #
@@ -25,13 +24,6 @@
 #              athletes / avg km/h), top-5 athletes ranked by distance, and
 #              single-activity highlights.
 #
-#   strava-email-quarterly — emails the top 3 athletes by distance for every
-#     club and each of the previous three completed months, on configured
-#     quarterly dates. Recipients:
-#     STRAVA_EMAIL_QUARTERLY_TO.
-#     Test override: STRAVA_EMAIL_QUARTERLY_TEST=1
-#       STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=5 /usr/bin/strava-email-quarterly.
-#
 # SMTP settings come from /etc/strava-leaderboard.conf (shared by all modes).
 # The script is a no-op when the relevant email vars are not configured.
 
@@ -51,7 +43,10 @@ _mode="monthly"
 case "$(basename "$0")" in
     *weekly*) _mode="weekly" ;;
     *yearly*) _mode="yearly" ;;
-    *quarterly*) _mode="quarterly" ;;
+    *quarterly*)
+        log "quarterly email has been removed — skipping"
+        exit 0
+        ;;
 esac
 
 _month_name() {
@@ -434,9 +429,17 @@ _render_podium_summary() {
             points: (map(if .place == 1 then 3 elif .place == 2 then 2 else 1 end) | add // 0)
           })
         | sort_by([-.points, -.first, -.second, -.third, (.name | ascii_downcase)])
-        | .[0:3]
+        | .[0:5]
         | to_entries[]
-        | [(.key + 1 | tostring), (.value.name | @html), (.value.points | tostring),
+        | [(.key + 1 | tostring), (.value.name | gsub("┼╗"; "Ż") | explode | map(
+             if . == 38 then "&amp;"
+             elif . == 60 then "&lt;"
+             elif . == 62 then "&gt;"
+             elif . == 34 then "&quot;"
+             elif . == 39 then "&#39;"
+             elif . > 127 then "&#\(.);"
+             else [.] | implode end
+           ) | join("")), (.value.points | tostring),
            (.value.first | tostring), (.value.second | tostring), (.value.third | tostring)]
         | @tsv' \
         "$_ps_ndjson" > "$_ps_rows" \
@@ -578,7 +581,7 @@ fi
 
 if [ "$_mode" = "yearly" ]; then
     ACTIVITIES_JSON="$WEB_DIR/activities.json"
-    printf '<div style="padding:10px 0 4px"><div style="font-size:15px;font-weight:700;margin-bottom:3px">Annual Podium Points &middot; Top 3 by club</div>' >> "$BODY"
+    printf '<div style="padding:10px 0 4px"><div style="font-size:15px;font-weight:700;margin-bottom:3px">Annual Podium Points &middot; Top 5 by club</div>' >> "$BODY"
     printf '<div style="font-size:11px;color:#666;margin-bottom:8px">Each month is ranked by distance. Points are awarded as 3 for 1st, 2 for 2nd, and 1 for 3rd; only months with activity data are counted.</div></div>' >> "$BODY"
     old_IFS="$IFS"; IFS=","
     for club_id in $CLUB_IDS; do
@@ -1093,6 +1096,7 @@ for addr in $_recipients; do
         printf 'Date: %s\r\n' "$(date '+%a, %d %b %Y %H:%M:%S %z')"
         printf 'MIME-Version: 1.0\r\n'
         printf 'Content-Type: text/html; charset=utf-8\r\n'
+        printf 'Content-Transfer-Encoding: 8bit\r\n'
         printf '\r\n'
         cat "$BODY"
     } | msmtp \

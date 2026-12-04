@@ -23,7 +23,7 @@ COPY healthsync-activities.sh    /usr/bin/healthsync-activities
 COPY strava-cron-guard.sh        /usr/bin/strava-cron-guard
 COPY strava-email-monthly.sh     /usr/bin/strava-email-monthly
 COPY strava-email-monthly.sh     /usr/bin/strava-email-weekly
-COPY strava-email-monthly.sh     /usr/bin/strava-email-quarterly
+COPY strava-email-monthly.sh     /usr/bin/strava-email-yearly
 
 # HTML helper scripts (sourced by main scripts, not run directly)
 COPY strava-my-html-dashboard.sh /usr/bin/strava-my-html-dashboard.sh
@@ -53,7 +53,7 @@ RUN chmod 0755 \
     /usr/bin/strava-cron-guard \
     /usr/bin/strava-email-monthly \
     /usr/bin/strava-email-weekly \
-    /usr/bin/strava-email-quarterly \
+    /usr/bin/strava-email-yearly \
  && chmod 0644 \
     /usr/bin/strava-lib.sh \
     /usr/bin/strava-my-html-dashboard.sh \

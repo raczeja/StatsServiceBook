@@ -113,9 +113,6 @@ printf '{"mode":"monthly","ok":true,"lastAttempt":%s,"lastSuccess":%s,"subject":
   "$(date +%s)" "$(date +%s)" > "$CLUB_WEB/email-monthly-status.json"
 printf '{"mode":"weekly","ok":true,"lastAttempt":%s,"lastSuccess":%s,"subject":"Strava Leaderboard - September 2026 (Weekly Update)","recipientCount":3,"sentCount":3,"log":["building weekly leaderboard email for 2026-09 (September 2026)","last week: 2026-09-21 to 2026-09-27","club 123456: 12 athletes in table","sending to athlete1@example.com","sent OK to athlete1@example.com","done."]}\n' \
   "$(($(date +%s) - 86400))" "$(($(date +%s) - 86400))" > "$CLUB_WEB/email-weekly-status.json"
-printf '{"mode":"quarterly","ok":true,"lastAttempt":%s,"lastSuccess":%s,"subject":"Strava Leaderboard - October 2026 to December 2026 (3-Month Club Top 3)","recipientCount":2,"sentCount":2,"log":["building quarterly top-three email for 2026-10 through 2026-12","sent OK to athlete1@example.com","done."]}\n' \
-  "$(($(date +%s) - 86400))" "$(($(date +%s) - 86400))" > "$CLUB_WEB/email-quarterly-status.json"
-
 # Minimal per-club leaderboard JSON — mirrors what strava-leaderboard writes to
 # $WEB_DIR/leaderboard_<clubId>.json; install.sh symlinks that into /www/strava/.
 # Without this file the footer link returns 404, which install.sh's symlink bug

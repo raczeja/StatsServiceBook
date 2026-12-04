@@ -2760,39 +2760,8 @@ _me_no_merge="$(jq -rn --arg month "2026-06" --arg merge "" \
      | group_by("\(.firstname)|\(.lastname)") | length' "$TMP/me_merge.ndjson")"
 assert_eq "$S" "empty-merge-three-groups"  "$_me_no_merge" "3"
 
-# ── quarterly-email-top-three ─────────────────────────────────────────────────
-# Exercises the month filter, athlete merge, distance aggregation, and top-three
-# limit used by the quarterly email body.
-S="quarterly-email-top-three"
-printf '%s\n' \
-    '{"firstSeen":"2026-10-01","firstname":"Ada","lastname":"A","distance":20000}' \
-    '{"firstSeen":"2026-10-15","firstname":"Ada","lastname":"A","distance":15000}' \
-    '{"firstSeen":"2026-10-12","firstname":"Ben","lastname":"B","distance":30000}' \
-    '{"firstSeen":"2026-10-18","firstname":"Cy","lastname":"C","distance":25000}' \
-    '{"firstSeen":"2026-10-20","firstname":"Dee","lastname":"D","distance":22000}' \
-    '{"firstSeen":"2026-09-30","firstname":"Outside","lastname":"Month","distance":99999}' \
-    > "$TMP/qtr_top.ndjson"
-
-_qtr_excl='($exclude | if . == "" then [] else split(",") | map(ascii_downcase | ltrimstr(" ") | rtrimstr(" ")) | map(select(. != "")) end) as $excl | def notExcluded: ((.firstname // "" | ascii_downcase) + " " + (.lastname // "" | ascii_downcase)) as $name | (($excl | length) == 0 or ([$excl[] | select(. == $name)] | length == 0));'
-_qtr_top="$(jq -rn --arg month "2026-10" --arg merge "" --arg exclude "" \
-    "$JQ_MERGE_FUNC$_qtr_excl"'
-    [inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($month))]
-    | normArr
-    | group_by(athleteKey)
-    | map({name: "\(.[0].firstname // "") \(.[0].lastname // "")",
-           dist: ([.[].distance // 0] | add // 0), count: length})
-    | map(select(.dist > 0))
-    | sort_by(-.dist)
-    | .[0:3]' "$TMP/qtr_top.ndjson")"
-assert_eq "$S" "top-three-only" "$(printf '%s' "$_qtr_top" | jq 'length')" "3"
-assert_eq "$S" "merged-athlete-first" "$(printf '%s' "$_qtr_top" | jq -r '.[0].name')" "Ada A"
-assert_eq "$S" "merged-athlete-distance" "$(printf '%s' "$_qtr_top" | jq '.[0].dist')" "35000"
-assert_eq "$S" "third-place-distance" "$(printf '%s' "$_qtr_top" | jq '.[2].dist')" "25000"
-assert_eq "$S" "outside-month-excluded" "$(printf '%s' "$_qtr_top" | jq '[.[] | select(.name | startswith("Outside"))] | length')" "0"
-
-# Verify the quarterly sender produces the same single Month + club-columns
-# table as the monthly leaderboard page.
-S="quarterly-email-table-layout"
+# A legacy quarterly command must no longer send mail.
+S="removed-quarterly-email"
 _qtr_email_dir="$TMP/qtr-email"
 _qtr_fakebin="$_qtr_email_dir/bin"
 _qtr_state="$_qtr_email_dir/state"
@@ -2800,7 +2769,7 @@ _qtr_web="$_qtr_email_dir/web"
 mkdir -p "$_qtr_email_dir" "$_qtr_fakebin" "$_qtr_state" "$_qtr_web"
 _qtr_email_source="$(dirname "$0")/../strava-email-monthly.sh"
 _qtr_lib_source="$(dirname "$0")/../strava-lib.sh"
-[ -f "$_qtr_email_source" ] || _qtr_email_source="/usr/bin/strava-email-quarterly"
+[ -f "$_qtr_email_source" ] || _qtr_email_source="/usr/bin/strava-email-monthly"
 [ -f "$_qtr_lib_source" ] || _qtr_lib_source="/usr/bin/strava-lib.sh"
 cp "$_qtr_email_source" "$_qtr_email_dir/strava-email-monthly.sh"
 cp "$_qtr_lib_source" "$_qtr_email_dir/strava-lib.sh"
@@ -2818,7 +2787,6 @@ chmod +x "$_qtr_fakebin/msmtp" "$_qtr_fakebin/ln"
 cat > "$_qtr_email_dir/config" <<EOF
 STRAVA_EMAIL_SMTP="smtps://localhost:465"
 STRAVA_EMAIL_USER="test@example.com:secret"
-STRAVA_EMAIL_QUARTERLY_TO="test@example.com"
 STRAVA_EMAIL_YEARLY_TO="test@example.com"
 STRAVA_CLUB_IDS="101,202"
 STRAVA_STATE_DIR="$_qtr_state"
@@ -2830,31 +2798,14 @@ cat > "$_qtr_web/activities.json" <<'JSON'
   {"clubId":"202","club":{"name":"Cycle Club","sport_type":"cycling"}}
 ]}
 JSON
-printf '%s\n' \
-    '{"firstSeen":"2026-10-01","firstname":"Ada","lastname":"A","distance":20000}' \
-    '{"firstSeen":"2026-09-01","firstname":"Bea","lastname":"B","distance":25000}' \
-    > "$_qtr_state/activities_101.ndjson"
-printf '%s\n' \
-    '{"firstSeen":"2026-10-01","firstname":"Cy","lastname":"C","distance":30000}' \
-    '{"firstSeen":"2026-09-01","firstname":"Dee","lastname":"D","distance":35000}' \
-    > "$_qtr_state/activities_202.ndjson"
 STRAVA_CONFIG="$_qtr_email_dir/config" \
-STRAVA_EMAIL_QUARTERLY_TEST=1 \
-STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=2 \
-STRAVA_EMAIL_QUARTERLY_TEST_END=2026-10 \
-STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/message.eml" \
+STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/quarterly-message.eml" \
 PATH="$_qtr_fakebin:$PATH" \
-    sh "$_qtr_email_dir/strava-email-quarterly" >/dev/null 2>&1
-_qtr_email="$(cat "$_qtr_email_dir/message.eml")"
-assert_eq "$S" "one-quarterly-table" "$(printf '%s' "$_qtr_email" | grep -o 'class="quarterly-table"' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "month-column-header" "$(printf '%s' "$_qtr_email" | grep -o 'Month</th>' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "first-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Run Club' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "second-club-column" "$(printf '%s' "$_qtr_email" | grep -o 'Cycle Club' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "latest-month-first" "$(printf '%s' "$_qtr_email" | grep -q 'October 2026' && printf 1 || printf 0)" "1"
-assert_eq "$S" "prior-month-row" "$(printf '%s' "$_qtr_email" | grep -q 'September 2026' && printf 1 || printf 0)" "1"
-assert_eq "$S" "first-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Ada A' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "second-club-top-three-entry" "$(printf '%s' "$_qtr_email" | grep -o '1. Cy C' | wc -l | tr -d ' ')" "1"
-assert_eq "$S" "quarterly-email-no-annual-summary" "$(printf '%s' "$_qtr_email" | grep -q 'Podium Points' && printf 1 || printf 0)" "0"
+    sh "$_qtr_email_dir/strava-email-quarterly" > "$_qtr_email_dir/quarterly.log" 2>&1
+assert_eq "$S" "legacy-command-skips" \
+    "$(grep -q 'quarterly email has been removed' "$_qtr_email_dir/quarterly.log" && printf yes || printf no)" "yes"
+assert_eq "$S" "legacy-command-does-not-send" \
+    "$([ -f "$_qtr_email_dir/quarterly-message.eml" ] && printf yes || printf no)" "no"
 
 # The yearly email uses monthly podium finishes across the target year and
 # identifies the actual data coverage when fewer than 12 months are present.
@@ -2865,6 +2816,9 @@ printf '%s\n' \
     '{"firstSeen":"2026-02-03T08:30:00Z","firstname":"Ada","lastname":"A","distance":10000}' \
     '{"firstSeen":"2026-02-04T08:30:00Z","firstname":"Bea","lastname":"B","distance":30000}' \
     '{"firstSeen":"2026-02-05T08:30:00Z","firstname":"Cy","lastname":"C","distance":20000}' \
+    '{"firstSeen":"2026-03-03T08:30:00Z","firstname":"Adrian","lastname":"┼╗uk","distance":30000}' \
+    '{"firstSeen":"2026-03-04T08:30:00Z","firstname":"Eli","lastname":"E","distance":20000}' \
+    '{"firstSeen":"2026-03-05T08:30:00Z","firstname":"Dan","lastname":"D","distance":10000}' \
     > "$_qtr_state/activities_101.ndjson"
 : > "$_qtr_state/activities_202.ndjson"
 _podium_month=1
@@ -2880,57 +2834,17 @@ STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/yearly-message.eml" \
 PATH="$_qtr_fakebin:$PATH" \
     sh "$_qtr_email_dir/strava-email-yearly" >/dev/null 2>&1
 _yearly_email="$(cat "$_qtr_email_dir/yearly-message.eml")"
-assert_eq "yearly-email-podium" "annual-summary-heading" "$(printf '%s' "$_yearly_email" | grep -q 'Annual Podium Points &middot; Top 3 by club' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "partial-year-start-month" "$(printf '%s' "$_yearly_email" | grep -q 'Data available since January 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "annual-summary-heading" "$(printf '%s' "$_yearly_email" | grep -q 'Annual Podium Points &middot; Top 5 by club' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "partial-year-start-month" "$(printf '%s' "$_yearly_email" | grep -q 'Data available since January 2026 (3 of 12 months)' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "full-year-omits-start-month" "$(printf '%s' "$_yearly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
 assert_eq "yearly-email-podium" "timestamp-dated-activities-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "full-year-athlete-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Full Year</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "annual-points-leader-and-places" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">0</td>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "third-place-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Cy C</td><td style="padding:3px;text-align:right;font-weight:700">3</td><td style="padding:3px;text-align:right">0</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td>' && printf 1 || printf 0)" "1"
-
-# The quarterly email sent in January also shows start-month coverage for the
-# full previous calendar year, but omits it for a club with all 12 months.
-STRAVA_CONFIG="$_qtr_email_dir/config" \
-STRAVA_EMAIL_QUARTERLY_TEST=1 \
-STRAVA_EMAIL_QUARTERLY_TEST_MONTHS=3 \
-STRAVA_EMAIL_QUARTERLY_TEST_END=2026-12 \
-STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/january-quarterly-message.eml" \
-PATH="$_qtr_fakebin:$PATH" \
-    sh "$_qtr_email_dir/strava-email-quarterly" >/dev/null 2>&1
-_january_quarterly_email="$(cat "$_qtr_email_dir/january-quarterly-message.eml")"
-assert_eq "january-quarterly-coverage" "partial-year-start-month" "$(printf '%s' "$_january_quarterly_email" | grep -q 'Data available since January 2026 (2 of 12 months)' && printf 1 || printf 0)" "1"
-assert_eq "january-quarterly-coverage" "full-year-omits-start-month" "$(printf '%s' "$_january_quarterly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
-
-# ── quarterly-email-schedule ──────────────────────────────────────────────────
-# Mirrors the scheduled-send date and three-month anchor checks in the emailer.
-S="quarterly-email-schedule"
-_qtr_is_due() {
-    _qsd_today="$1"
-    _qsd_anchor="$2"
-    case "$_qsd_anchor" in
-        [0-9][0-9][0-9][0-9]-[0-9][0-9]-07) ;;
-        *) return 1 ;;
-    esac
-    [ "${_qsd_today##*-}" = "07" ] || return 1
-    _qsd_anchor_month="${_qsd_anchor%-07}"
-    _qsd_anchor_year="${_qsd_anchor%%-*}"
-    _qsd_anchor_mm="$(expr "${_qsd_anchor_month#*-}" + 0)"
-    _qsd_today_year="${_qsd_today%%-*}"
-    _qsd_today_month="${_qsd_today#*-}"
-    _qsd_today_month="${_qsd_today_month%%-*}"
-    _qsd_today_mm="$(expr "$_qsd_today_month" + 0)"
-    _qsd_month_delta=$((_qsd_today_year * 12 + _qsd_today_mm - _qsd_anchor_year * 12 - _qsd_anchor_mm))
-    [ "$_qsd_month_delta" -ge 0 ] && [ $((_qsd_month_delta % 3)) -eq 0 ]
-}
-_qtr_due_result() {
-    if _qtr_is_due "$1" "$2"; then printf yes; else printf no; fi
-}
-assert_eq "$S" "anchor-date-sends" "$(_qtr_due_result 2027-01-07 2027-01-07)" "yes"
-assert_eq "$S" "next-quarter-sends" "$(_qtr_due_result 2027-04-07 2027-01-07)" "yes"
-assert_eq "$S" "intervening-month-skips" "$(_qtr_due_result 2027-02-07 2027-01-07)" "no"
-assert_eq "$S" "wrong-day-skips" "$(_qtr_due_result 2027-04-06 2027-01-07)" "no"
-assert_eq "$S" "before-anchor-skips" "$(_qtr_due_result 2026-10-07 2027-01-07)" "no"
-assert_eq "$S" "old-anchor-format-skips" "$(_qtr_due_result 2027-01-07 2027-01-01)" "no"
+assert_eq "yearly-email-podium" "fifth-place-shown" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Eli E</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "sixth-place-omitted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Dan D</td>' && printf 1 || printf 0)" "0"
+assert_eq "yearly-email-podium" "corrupt-polish-name-repaired" "$(printf '%s' "$_yearly_email" | grep -q 'Adrian &#379;uk' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "utf8-transfer-encoding-declared" "$(printf '%s' "$_yearly_email" | grep -q 'Content-Transfer-Encoding: 8bit' && printf 1 || printf 0)" "1"
 
 # ── club-virtual-ride-filter ──────────────────────────────────────────────────
 # A Ride sport filter includes Strava's distinct VirtualRide type, but a
@@ -4352,7 +4266,7 @@ for _f in \
     /usr/bin/strava-cron-guard \
     /usr/bin/strava-email-monthly \
     /usr/bin/strava-email-weekly \
-    /usr/bin/strava-email-quarterly \
+    /usr/bin/strava-email-yearly \
     /usr/bin/strava-my-activities \
     /usr/bin/healthsync-activities \
     /usr/bin/strava-my-feed-api.sh \
@@ -4380,7 +4294,7 @@ for _f in \
             strava-cron-guard) _alt="$(dirname "$0")/../strava-cron-guard.sh" ;;
             strava-email-monthly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
             strava-email-weekly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
-            strava-email-quarterly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
+            strava-email-yearly) _alt="$(dirname "$0")/../strava-email-monthly.sh" ;;
             strava-my-activities) _alt="$(dirname "$0")/../strava-my-activities.sh" ;;
             healthsync-activities) _alt="$(dirname "$0")/../healthsync-activities.sh" ;;
             strava-my-feed-api.sh) _alt="$(dirname "$0")/../strava-my-feed-api.sh" ;;
