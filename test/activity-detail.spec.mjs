@@ -48,6 +48,34 @@ test.describe("activity-detail", () => {
     expect(display !== "none", `#content has display:none`).toBeTruthy();
   });
 
+  test("gpx-download-button-shown-for-healthsync-and-downloads-file", async () => {
+    const healthPage = await page.context().newPage();
+    try {
+      await healthPage.goto(URLS.activityHealthsyncRun, {
+        waitUntil: "domcontentloaded",
+        timeout: 20000,
+      });
+      await healthPage.waitForFunction(
+        () => document.getElementById("content")?.style.display !== "none",
+        { timeout: 10000 },
+      );
+      const link = healthPage.locator("#links .gpx-download");
+      await expect(link).toHaveAttribute("href", "gpx/healthsync-sample.gpx");
+      await expect(link).toHaveAttribute("download", "");
+
+      const downloadPromise = healthPage.waitForEvent("download");
+      await link.click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toBe("healthsync-sample.gpx");
+    } finally {
+      await healthPage.close();
+    }
+  });
+
+  test("gpx-download-button-hidden-when-no-gpx-is-available", async () => {
+    expect(await page.$("#links .gpx-download")).toBeNull();
+  });
+
   test("title-west-wroclaw", async () => {
     const text = await page.$eval("#name", (el) => el.textContent.trim());
     expect(

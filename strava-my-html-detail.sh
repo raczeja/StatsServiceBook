@@ -53,6 +53,8 @@ cat > "$WEB_DIR/activity.html" <<'HTML'
   .desc{white-space:pre-wrap;background:var(--surface);border:1px solid var(--border);padding:.5rem .75rem;border-radius:.4rem;margin:.5rem 0;font-size:.9rem;color:var(--text-2)}
   .links{font-size:.85rem;margin:.25rem 0 1rem}
   .links a{margin-right:1rem}
+  .links .gpx-download{display:inline-block;padding:.4rem .7rem;background:#fc4c02;color:#fff;text-decoration:none;border-radius:.35rem;font-weight:600}
+  .links .gpx-download:hover{background:#e34402}
   .cards{display:flex;flex-wrap:wrap;gap:.6rem;margin:.5rem 0 1rem}
   .card{flex:1;min-width:120px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.08);padding:.5rem .75rem;border-radius:.4rem}
   .card .k{color:var(--text-4);font-size:.72rem;text-transform:uppercase;letter-spacing:.03em}
@@ -2304,8 +2306,21 @@ function render(d, id){
   var stravaLink = /^[0-9]+$/.test(id)
     ? '<a href="https://www.strava.com/activities/'+encodeURIComponent(id)+'" target="_blank" rel="noopener">Open on Strava</a>'
     : '';
+  var gpxLink = "";
+  if (typeof d.gpx_file === "string" && d.gpx_file.indexOf("gpx/") === 0 && /\.gpx$/i.test(d.gpx_file)) {
+    var gpxParts = d.gpx_file.split("/");
+    var safeGpxPath = gpxParts[0] === "gpx" && gpxParts.length > 1;
+    for (var i = 0; safeGpxPath && i < gpxParts.length; i++) {
+      if (!gpxParts[i] || gpxParts[i] === "." || gpxParts[i] === ".." || gpxParts[i].indexOf("\\") !== -1)
+        safeGpxPath = false;
+    }
+    if (safeGpxPath) {
+      gpxLink = '<a class="gpx-download" href="'+gpxParts.map(encodeURIComponent).join("/")+'" download>&#8595; Download GPX</a>';
+    }
+  }
   document.getElementById("links").innerHTML = stravaLink
-    + '<a href="details/'+encodeURIComponent(id)+'.json">Raw JSON</a>';
+    + '<a href="details/'+encodeURIComponent(id)+'.json">Raw JSON</a>'
+    + gpxLink;
 
   renderCards(d);
   if (isBike(d.sport_type || d.type || "")) loadBikePicker(d, id);

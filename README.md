@@ -24,7 +24,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | **Club leaderboard**  | `/strava/`                     | Monthly/yearly distance ranking for your Strava club, filterable by year and month                           |
 | **Monthly club top 3** | `/strava/monthly.html`         | Top-five podium-points standings with per-club bar graphics and partial-coverage start month, above the 12-month table |
 | **My Activities**     | `/strava/me/`                  | Sortable activity table with year/month/sport filters, bests strip, and monthly bar charts                   |
-| **Activity detail**   | `/strava/me/activity.html`     | Stat cards, interactive route map (Leaflet + OSM), per-km splits, elevation, HR, cadence, temperature charts, gradient-distribution donut |
+| **Activity detail**   | `/strava/me/activity.html`     | Stat cards, interactive route map (Leaflet + OSM), GPX download when a local track is available, per-km splits, elevation, HR, cadence, temperature charts, gradient-distribution donut |
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
 | **Activity heatmap**  | `/strava/me/heatmap.html`      | Full-viewport Leaflet heat overlay of all GPS routes; period + sport-type filter                             |
 card for synch is also not updated when Sync C| **Data completeness** | `/strava/me/data-quality.html` | Missing GPS/HR/detail audit, per-source sync health, Sync now buttons, email status + manual send, cookie management |
@@ -53,6 +53,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 **Activity detail**
 
 - Interactive route map (Leaflet + OpenStreetMap), per-km splits bar chart, elevation profile, HR chart, cadence chart
+- A **Download GPX** button is shown when the activity has a locally stored GPX track.
 - **Cooperative map gestures on touch devices** — a one-finger swipe scrolls the page as normal (instead of being swallowed by the map) and shows a brief "Use two fingers to move the map" hint; two fingers pan and zoom the map. This keeps the page scrollable past the full-viewport map in landscape.
 - **Temperature chart** (GPX activities with device temperature — `<gpxtpx:atemp>`/`<temp>`) — plotted on the same distance x-axis as the other charts, with a Min / Avg / Max summary. The first 5 km are shown at the average temperature calculated from readings after 5 km, avoiding storage-temperature readings; rides of 5 km or less keep all readings.
 - **Heart-rate zones** — six descriptive zones by % of HRmax: Relaxed (<50%), Healthy (50–60%), Fat Burn (60–70%), Aerobic (70–80%), Strength Training (80–90%), Red-line (≥90%), with time and share spent in each. HRmax is `220 − age` when `BIRTH_YEAR` is configured, else the activity's peak recorded HR.
