@@ -48,9 +48,10 @@ test.describe("activity-detail", () => {
     expect(display !== "none", `#content has display:none`).toBeTruthy();
   });
 
-  test("gpx-download-button-shown-for-healthsync-and-downloads-file", async () => {
-    const healthPage = await page.context().newPage();
+  test("gpx-download-button-shown-for-healthsync-and-downloads-file", async ({ browser }) => {
+    const healthContext = await browser.newContext({ serviceWorkers: "block" });
     try {
+      const healthPage = await healthContext.newPage();
       await healthPage.goto(URLS.activityHealthsyncRun, {
         waitUntil: "domcontentloaded",
         timeout: 20000,
@@ -68,7 +69,7 @@ test.describe("activity-detail", () => {
       const download = await downloadPromise;
       expect(download.suggestedFilename()).toBe("healthsync-sample.gpx");
     } finally {
-      await healthPage.close();
+      await healthContext.close();
     }
   });
 
