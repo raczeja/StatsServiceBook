@@ -34,6 +34,14 @@ if [ -f "$WEB_DIR/activities.json" ]; then
     | (if .gpx_file != null then .gpx_file else "gpx/" + (.id | tostring) + ".gpx" end)' \
     "$WEB_DIR/activities.json" 2>/dev/null | sort -u > "$TMP/hm_all.txt" || true
   grep -o '^{"k":"[^"]*"' "$_hm_cache" 2>/dev/null | awk -F'"' '{print $4}' > "$TMP/hm_have.txt" || true
+  _hm_details="${DETAIL_DIR:-$WEB_DIR/details}"
+  if [ -d "$_hm_details" ] && ls "$_hm_details"/*.json >/dev/null 2>&1; then
+    jq -s 'map(select(.id != null) | {(.id | tostring):
+      (if ((.map.summary_polyline // "") | length) > 0 then .map.summary_polyline else (.map.polyline // "") end)}) | add // {}' \
+      "$_hm_details"/*.json > "$TMP/hm_polylines.json" 2>/dev/null || printf '{}' > "$TMP/hm_polylines.json"
+  else
+    printf '{}' > "$TMP/hm_polylines.json"
+  fi
   : > "$TMP/hm_missing.txt"
   # BusyBox `grep -vxF -f <empty file>` prints nothing, so special-case a cold cache.
   { if [ -s "$TMP/hm_have.txt" ]; then grep -vxF -f "$TMP/hm_have.txt" "$TMP/hm_all.txt" 2>/dev/null || true
@@ -55,22 +63,26 @@ if [ -f "$WEB_DIR/activities.json" ]; then
     [ $((_hm_n % 50)) -eq 0 ] && log "html: heatmap.json — $_hm_n/$_hm_total sampled" >&2
   done < "$TMP/hm_missing.txt"
   # Skip the (slow) assembly when nothing was sampled and the activity list is unchanged.
-  _hm_sig="$_hm_ver $(jq -c '[.activities[]? | [.id, .date, .sport_type, .gpx_file]]' "$WEB_DIR/activities.json" 2>/dev/null | md5sum)"
+  _hm_sig="$_hm_ver $(jq -c '[.activities[]? | [.id, .date, .sport_type, .gpx_file]]' "$WEB_DIR/activities.json" 2>/dev/null | md5sum) $(md5sum "$TMP/hm_polylines.json")"
   if [ "$_hm_n" -eq 0 ] && [ -f "$WEB_DIR/heatmap.json" ] && [ "$(cat "$_hm_sigfile" 2>/dev/null)" = "$_hm_sig" ]; then
     log "html: heatmap.json up-to-date (no new GPX files, activity list unchanged) — skipping"
   else
-  jq -c --slurpfile c "$_hm_cache" '
+  jq -c --slurpfile c "$_hm_cache" --slurpfile routes "$TMP/hm_polylines.json" '
     ($c | map({(.k): .p}) | add // {}) as $m
+    | ($routes[0] // {}) as $r
     | [ .activities[]? | select(.id != null and (.date // "") != "")
         | (if .gpx_file != null then .gpx_file else "gpx/" + (.id | tostring) + ".gpx" end) as $g
-        | select(($m[$g] // []) | length > 0)
-        | {d: .date, s: (.sport_type // ""), p: $m[$g]} ]' \
+        | ($m[$g] // []) as $pts
+        | ($r[(.id | tostring)] // "") as $polyline
+        | select(($pts | length) > 0 or ($polyline | length) > 0)
+        | {d: .date, s: (.sport_type // ""), p: $pts,
+           e: (if ($pts | length) == 0 then $polyline else null end)} ]' \
     "$WEB_DIR/activities.json" > "$WEB_DIR/heatmap.json.tmp" 2>/dev/null \
         && mv "$WEB_DIR/heatmap.json.tmp" "$WEB_DIR/heatmap.json" \
         && printf '%s' "$_hm_sig" > "$_hm_sigfile" \
         || { rm -f "$WEB_DIR/heatmap.json.tmp"; [ -f "$WEB_DIR/heatmap.json" ] || printf '[]' > "$WEB_DIR/heatmap.json"; }
   fi
-  unset _hm_tab _hm_gpx _hm_path _hm_pts _hm_n _hm_total _hm_sig
+  unset _hm_tab _hm_gpx _hm_path _hm_pts _hm_n _hm_total _hm_sig _hm_details
 else
   printf '[]' > "$WEB_DIR/heatmap.json.tmp" && mv "$WEB_DIR/heatmap.json.tmp" "$WEB_DIR/heatmap.json"
 fi
@@ -216,6 +228,20 @@ function daysAgo(n){
   return d.toISOString().slice(0,10);
 }
 
+function decodePolyline(str){
+  var pts = [], i = 0, lat = 0, lng = 0;
+  while(i < str.length){
+    var shift = 0, result = 0, b;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while(b >= 0x20 && i < str.length);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while(b >= 0x20 && i < str.length);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+    pts.push([lat / 1e5, lng / 1e5]);
+  }
+  return pts;
+}
+
 function applyFilter(periodVal){
   var sportVal = document.getElementById('sport').value;
   var acts, from;
@@ -243,6 +269,7 @@ function applyFilter(periodVal){
   for(var i=0;i<acts.length;i++){
     var p = acts[i].p;
     for(var j=0;j<p.length;j++) pts.push(p[j]);
+    if(!p.length && acts[i].e) pts = pts.concat(decodePolyline(acts[i].e));
   }
 
   if(heatLayer){ map.removeLayer(heatLayer); heatLayer=null; }

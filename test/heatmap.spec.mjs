@@ -115,6 +115,28 @@ test.describe("heatmap", () => {
     expect(w7Count <= allCount, `w7 count (${w7Count}) should be <= all-time count (${allCount})`).toBeTruthy();
   });
 
+  test("period-filter-w7-renders-recent-polyline-route", async () => {
+    const result = await page.evaluate(() => {
+      const now = new Date();
+      const today = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
+      allData = [{ d: today, s: "Ride", p: [], e: "_p~iF~ps|U_ulLnnqC_mqNvxq`@" }];
+      document.getElementById("sport").value = "";
+      applyFilter("w7");
+      return {
+        count: document.getElementById("count").textContent,
+        points: decodePolyline(allData[0].e),
+      };
+    });
+
+    expect(result.count).toContain("1 activity");
+    expect(result.count).toContain("3 pts");
+    expect(result.points).toEqual([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+  });
+
   test("leaflet-canvas-painted", async () => {
     // The heat layer renders into a <canvas> inside .leaflet-overlay-pane.
     // Switch to all-time + all sports so heat points are present.

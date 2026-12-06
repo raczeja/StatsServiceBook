@@ -3697,6 +3697,26 @@ S="heatmap-incremental-cache"
     assert_eq "$S" "activity-list-change-reassembles" "$(jq -r '[.[]|select(.d=="2026-02-01")]|length' "$_hic_td/web/heatmap.json")" "1"
 }
 
+# ── heatmap-polyline-fallback ───────────────────────────────────────────────
+# Strava API details carry encoded routes even when no GPX export is available.
+S="heatmap-polyline-fallback"
+{
+    _hpf_td="$TMP/heatmap_polyline"
+    rm -rf "$_hpf_td"; mkdir -p "$_hpf_td/web/gpx" "$_hpf_td/web/details" "$_hpf_td/state" "$_hpf_td/tmp"
+    printf '%s\n' '{"activities":[{"id":42,"date":"2026-12-01","sport_type":"Ride"}]}' > "$_hpf_td/web/activities.json"
+    printf '%s\n' '{"id":42,"map":{"polyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@","summary_polyline":""}}' > "$_hpf_td/web/details/42.json"
+    _hpf_run() ( WEB_DIR="$_hpf_td/web" DETAIL_DIR="$_hpf_td/web/details" STATE_DIR="$_hpf_td/state" TMP="$_hpf_td/tmp"
+        log() { :; }
+        . /usr/bin/strava-my-html-heatmap.sh >/dev/null 2>&1 )
+    _hpf_run
+    assert_eq "$S" "polyline-route-emitted-without-gpx" \
+        "$(jq -r '.[0].e' "$_hpf_td/web/heatmap.json")" '_p~iF~ps|U_ulLnnqC_mqNvxq`@'
+    printf '%s\n' '{"id":42,"map":{"polyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@?","summary_polyline":""}}' > "$_hpf_td/web/details/42.json"
+    _hpf_run
+    assert_eq "$S" "detail-route-change-reassembles" \
+        "$(jq -r '.[0].e' "$_hpf_td/web/heatmap.json")" '_p~iF~ps|U_ulLnnqC_mqNvxq`@?'
+}
+
 # ── name-override-id-keys ────────────────────────────────────────────────────
 # The manual-override jq in strava-leaderboard.sh accepts first-name keys and
 # "id:<athlete_id>" keys; the id key wins and is safe for shared first names.
