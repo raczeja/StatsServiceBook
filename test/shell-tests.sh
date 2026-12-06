@@ -3717,6 +3717,24 @@ S="heatmap-polyline-fallback"
         "$(jq -r '.[0].e' "$_hpf_td/web/heatmap.json")" '_p~iF~ps|U_ulLnnqC_mqNvxq`@?'
 }
 
+# ── heatmap-assembly-error ──────────────────────────────────────────────────
+# A failed jq assembly must preserve the previous map and report the failure.
+S="heatmap-assembly-error"
+{
+    _hae_td="$TMP/heatmap_assembly_error"
+    rm -rf "$_hae_td"; mkdir -p "$_hae_td/web/gpx" "$_hae_td/web/details" "$_hae_td/state" "$_hae_td/tmp"
+    printf '{"activities":[' > "$_hae_td/web/activities.json"
+    printf '[{"d":"2026-01-01","s":"Ride","p":[[51.1,17.0]]}]' > "$_hae_td/web/heatmap.json"
+    _hae_run() ( WEB_DIR="$_hae_td/web" DETAIL_DIR="$_hae_td/web/details" STATE_DIR="$_hae_td/state" TMP="$_hae_td/tmp"
+        log() { printf '%s\n' "$*" >> "$_hae_td/log.txt"; }
+        . /usr/bin/strava-my-html-heatmap.sh >/dev/null 2>&1 )
+    _hae_run
+    assert_eq "$S" "previous-heatmap-preserved" \
+        "$(cat "$_hae_td/web/heatmap.json")" '[{"d":"2026-01-01","s":"Ride","p":[[51.1,17.0]]}]'
+    assert_ne "$S" "jq-assembly-failure-logged" \
+        "$(grep -c 'WARNING: heatmap.json jq assembly failed' "$_hae_td/log.txt" || true)" "0"
+}
+
 # ── name-override-id-keys ────────────────────────────────────────────────────
 # The manual-override jq in strava-leaderboard.sh accepts first-name keys and
 # "id:<athlete_id>" keys; the id key wins and is safe for shared first names.

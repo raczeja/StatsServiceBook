@@ -67,20 +67,30 @@ if [ -f "$WEB_DIR/activities.json" ]; then
   if [ "$_hm_n" -eq 0 ] && [ -f "$WEB_DIR/heatmap.json" ] && [ "$(cat "$_hm_sigfile" 2>/dev/null)" = "$_hm_sig" ]; then
     log "html: heatmap.json up-to-date (no new GPX files, activity list unchanged) — skipping"
   else
-  jq -c --slurpfile c "$_hm_cache" --slurpfile routes "$TMP/hm_polylines.json" '
-    ($c | map({(.k): .p}) | add // {}) as $m
-    | ($routes[0] // {}) as $r
-    | [ .activities[]? | select(.id != null and (.date // "") != "")
-        | (if .gpx_file != null then .gpx_file else "gpx/" + (.id | tostring) + ".gpx" end) as $g
-        | ($m[$g] // []) as $pts
-        | ($r[(.id | tostring)] // "") as $polyline
-        | select(($pts | length) > 0 or ($polyline | length) > 0)
-        | {d: .date, s: (.sport_type // ""), p: $pts,
-           e: (if ($pts | length) == 0 then $polyline else null end)} ]' \
-    "$WEB_DIR/activities.json" > "$WEB_DIR/heatmap.json.tmp" 2>/dev/null \
-        && mv "$WEB_DIR/heatmap.json.tmp" "$WEB_DIR/heatmap.json" \
-        && printf '%s' "$_hm_sig" > "$_hm_sigfile" \
-        || { rm -f "$WEB_DIR/heatmap.json.tmp"; [ -f "$WEB_DIR/heatmap.json" ] || printf '[]' > "$WEB_DIR/heatmap.json"; }
+    if jq -c --slurpfile c "$_hm_cache" --slurpfile routes "$TMP/hm_polylines.json" '
+      ($c | map({(.k): .p}) | add // {}) as $m
+      | ($routes[0] // {}) as $r
+      | [ .activities[]? | select(.id != null and (.date // "") != "")
+          | (if .gpx_file != null then .gpx_file else "gpx/" + (.id | tostring) + ".gpx" end) as $g
+          | ($m[$g] // []) as $pts
+          | ($r[(.id | tostring)] // "") as $polyline
+          | select(($pts | length) > 0 or ($polyline | length) > 0)
+          | {d: .date, s: (.sport_type // ""), p: $pts,
+             e: (if ($pts | length) == 0 then $polyline else null end)} ]' \
+      "$WEB_DIR/activities.json" > "$WEB_DIR/heatmap.json.tmp" 2>"$TMP/hm_assemble.err"; then
+      if mv "$WEB_DIR/heatmap.json.tmp" "$WEB_DIR/heatmap.json" && printf '%s' "$_hm_sig" > "$_hm_sigfile"; then
+        :
+      else
+        log "WARNING: heatmap.json assembly output could not be installed; keeping previous file"
+        rm -f "$WEB_DIR/heatmap.json.tmp"
+        [ -f "$WEB_DIR/heatmap.json" ] || printf '[]' > "$WEB_DIR/heatmap.json"
+      fi
+    else
+      _hm_err="$(head -c 300 "$TMP/hm_assemble.err" | tr '\n' ' ')"
+      log "WARNING: heatmap.json jq assembly failed; keeping previous file: ${_hm_err:-no error details}"
+      rm -f "$WEB_DIR/heatmap.json.tmp"
+      [ -f "$WEB_DIR/heatmap.json" ] || printf '[]' > "$WEB_DIR/heatmap.json"
+    fi
   fi
   unset _hm_tab _hm_gpx _hm_path _hm_pts _hm_n _hm_total _hm_sig _hm_details
 else
