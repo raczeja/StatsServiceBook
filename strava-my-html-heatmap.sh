@@ -23,6 +23,22 @@ if [ -f "$WEB_DIR/activities.json" ]; then
     printf '%s' "$_hm_ver" > "$_hm_verfile"
   fi
   [ -f "$_hm_cache" ] || : > "$_hm_cache"
+  if [ -s "$_hm_cache" ]; then
+    if jq -Rrc 'fromjson? | select(type == "object" and (.k | type == "string") and (.p | type == "array"))' \
+      "$_hm_cache" > "$TMP/hm_cache.clean" 2>/dev/null; then
+      _hm_cache_rows="$(grep -c . "$_hm_cache" 2>/dev/null || true)"
+      _hm_valid_rows="$(grep -c . "$TMP/hm_cache.clean" 2>/dev/null || true)"
+      if [ "${_hm_valid_rows:-0}" -lt "${_hm_cache_rows:-0}" ]; then
+        log "WARNING: heatmap cache has malformed records; recovered $_hm_valid_rows/$_hm_cache_rows valid records"
+        mv "$TMP/hm_cache.clean" "$_hm_cache"
+      else
+        rm -f "$TMP/hm_cache.clean"
+      fi
+    else
+      log "WARNING: unable to validate heatmap cache; leaving it unchanged"
+      rm -f "$TMP/hm_cache.clean"
+    fi
+  fi
   # Strava: no gpx_file field → derive from numeric id.
   # HealthSync: gpx_file field present (original filename stored in activities.json).
   # Candidate GPX paths come from activities.json (small); cached keys are read with grep
@@ -92,7 +108,7 @@ if [ -f "$WEB_DIR/activities.json" ]; then
       [ -f "$WEB_DIR/heatmap.json" ] || printf '[]' > "$WEB_DIR/heatmap.json"
     fi
   fi
-  unset _hm_tab _hm_gpx _hm_path _hm_pts _hm_n _hm_total _hm_sig _hm_details
+  unset _hm_tab _hm_gpx _hm_path _hm_pts _hm_n _hm_total _hm_sig _hm_details _hm_cache_rows _hm_valid_rows
 else
   printf '[]' > "$WEB_DIR/heatmap.json.tmp" && mv "$WEB_DIR/heatmap.json.tmp" "$WEB_DIR/heatmap.json"
 fi

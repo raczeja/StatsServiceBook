@@ -3717,6 +3717,29 @@ S="heatmap-polyline-fallback"
         "$(jq -r '.[0].e' "$_hpf_td/web/heatmap.json")" '_p~iF~ps|U_ulLnnqC_mqNvxq`@?'
 }
 
+# ── heatmap-cache-corruption ────────────────────────────────────────────────
+# Invalid cache rows are removed; the corresponding GPX is sampled again.
+S="heatmap-cache-corruption"
+{
+    _hcc_td="$TMP/heatmap_cache_corruption"
+    rm -rf "$_hcc_td"; mkdir -p "$_hcc_td/web/gpx" "$_hcc_td/web/details" "$_hcc_td/state" "$_hcc_td/tmp"
+    printf '<gpx><trk><trkseg><trkpt lat="52.2" lon="17.0"></trkpt></trkseg></trk></gpx>' > "$_hcc_td/web/gpx/2.gpx"
+    printf '{"activities":[{"id":1,"date":"2026-12-01","sport_type":"Ride"},{"id":2,"date":"2026-12-02","sport_type":"Ride"},{"id":3,"date":"2026-12-03","sport_type":"Ride"}]}' \
+        > "$_hcc_td/web/activities.json"
+    printf '1' > "$_hcc_td/state/heatmap-cache.ver"
+    printf '%s\n' '{"k":"gpx/1.gpx","p":[[51.1,17.0]]}' 'not-json' '{"k":"gpx/3.gpx","p":[[53.3,17.0]]}' \
+        > "$_hcc_td/state/heatmap-cache.ndjson"
+    _hcc_run() ( WEB_DIR="$_hcc_td/web" DETAIL_DIR="$_hcc_td/web/details" STATE_DIR="$_hcc_td/state" TMP="$_hcc_td/tmp"
+        log() { printf '%s\n' "$*" >> "$_hcc_td/log.txt"; }
+        . /usr/bin/strava-my-html-heatmap.sh >/dev/null 2>&1 )
+    _hcc_run
+    assert_eq "$S" "invalid-row-removed" "$(grep -c 'not-json' "$_hcc_td/state/heatmap-cache.ndjson" || true)" "0"
+    assert_eq "$S" "valid-rows-preserved-and-missing-gpx-resampled" \
+        "$(jq 'length' "$_hcc_td/web/heatmap.json")/$(grep -c . "$_hcc_td/state/heatmap-cache.ndjson")" "3/3"
+    assert_eq "$S" "corrupt-cache-warning-logged" \
+        "$(grep -c 'WARNING: heatmap cache has malformed records' "$_hcc_td/log.txt" || true)" "1"
+}
+
 # ── heatmap-assembly-error ──────────────────────────────────────────────────
 # A failed jq assembly must preserve the previous map and report the failure.
 S="heatmap-assembly-error"
