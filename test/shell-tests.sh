@@ -4308,6 +4308,305 @@ rm -rf "$_off_tmp2"
 if grep -q "manifest.webmanifest" "$_off_tmp/sw.js" && grep -q "rel: 'manifest'" "$_off_tmp/offline.js"; then ok "$S" "manifest-linked-and-cached"; else err "$S" "manifest-linked-and-cached" "offline.js must inject link, sw.js must cache it"; fi
 rm -rf "$_off_tmp"
 
+# ── config-edit ──────────────────────────────────────────────────────────────
+# The Settings page CGI (strava-my-html-settings.sh): schema parsed from the
+# config*.example templates on every GET, and in-place edits of the live .conf.
+S="config-edit"
+_ce="$TMP/config-edit"; mkdir -p "$_ce/tpl" "$_ce/state"
+cp /usr/share/strava-config/config*.example "$_ce/tpl/" 2>/dev/null || cp "$(dirname "$0")"/../config*.example "$_ce/tpl/"
+cp "$_ce/tpl/config-my.example" "$_ce/my.conf"
+cp "$_ce/tpl/config.example" "$_ce/lb.conf"
+printf '%s\n' 'STRAVA_MY_STATE_DIR="'"$_ce/state"'"' >> "$_ce/my.conf"
+{
+    echo '#!/bin/sh'
+    echo "TPL_DIR=\"$_ce/tpl\""
+    echo "CONF_LB=\"$_ce/lb.conf\""
+    echo "CONF_ME=\"$_ce/my.conf\""
+    echo "CONF_HS=\"$_ce/hs.conf\""
+    awk '/^  cat <<.CGI.$/{f=1;next} f && /^CGI$/{exit} f' /usr/bin/strava-my-html-settings.sh
+} > "$_ce/cgi"
+# built-in defaults are read from the scripts' ${KEY:-default}; point the CGI at a fixture
+mkdir -p "$_ce/code"
+cat > "$_ce/code/strava-fake-a" <<'FAKE'
+PAGES="${STRAVA_MY_MAX_PAGES:-77}"
+R="${STRAVA_CURL_RETRIES:-3}"
+D="${STRAVA_MY_STATE_DIR:-$HOME/strava}"
+M="${STRAVA_EMAIL_TO:-}"
+U="${STRAVA_MY_CURRENCY:=PLN}"
+S="${STRAVA_MY_REFRESH_SECRET:-should-not-leak}"
+FAKE
+printf '%s\n' 'R="${STRAVA_CURL_RETRIES:-5}"' > "$_ce/code/healthsync-fake-b"
+export CODE_DIR="$_ce/code"
+_ce_get()  { REQUEST_METHOD=GET QUERY_STRING="${1:-}" sh "$_ce/cgi" | tail -n +4; }
+_ce_post() { printf '%s' "$1" | REQUEST_METHOD=POST CONTENT_TYPE="${2:-application/json}" CONTENT_LENGTH="${#1}" sh "$_ce/cgi" | tail -n +4; }
+_ce_var()  { _ce_get | jq -c --arg id "$1" --arg k "$2" '.files[]|select(.id==$id)|.vars[]|select(.key==$k)'; }
+
+# The router jq can be built WITHOUT Oniguruma (test/match/capture/sub/gsub/scan/split/2 all
+# fail there). Re-run the whole CGI with every regex builtin replaced by a stub that errors:
+# identical output proves the program uses plain string functions only.
+_rx_stubs=""
+for _rx in "test(a)" "test(a;b)" "match(a)" "match(a;b)" "capture(a)" "capture(a;b)" "sub(a;b)" "sub(a;b;c)" "gsub(a;b)" "gsub(a;b;c)" "scan(a)" "scan(a;b)" "splits(a)" "splits(a;b)" "split(a;b)"; do
+    _rx_stubs="${_rx_stubs}def ${_rx}: error(\"regex builtin used\"); "
+done
+sed "s#^JQ_DEFS='#JQ_DEFS='${_rx_stubs}#" "$_ce/cgi" > "$_ce/cgi_noregex"
+assert_eq "$S" "program-uses-no-regex-builtins" \
+    "$(REQUEST_METHOD=GET sh "$_ce/cgi_noregex" | tail -n +4 | jq -c '[.files[]|.error // "ok"]')" '["ok","ok","ok"]'
+assert_eq "$S" "no-regex-output-identical" \
+    "$(REQUEST_METHOD=GET sh "$_ce/cgi_noregex" | tail -n +4 | cksum)" "$(REQUEST_METHOD=GET sh "$_ce/cgi" | tail -n +4 | cksum)"
+_nr_body='{"file":"my","set":{"STRAVA_CLIMB_BATCH":"31"},"unset":[]}'
+assert_eq "$S" "no-regex-edit-works" \
+    "$(printf '%s' "$_nr_body" | REQUEST_METHOD=POST CONTENT_TYPE=application/json CONTENT_LENGTH="${#_nr_body}" sh "$_ce/cgi_noregex" | tail -n +4 | jq -r '[.ok,.changed]|join(" ")')" "true 1"
+_ce_post '{"file":"my","set":{},"unset":["STRAVA_CLIMB_BATCH"]}' >/dev/null
+
+_ce_json="$(_ce_get)"
+assert_eq "$S" "get-ok-three-sources" "$(printf '%s' "$_ce_json" | jq -r '[.ok, (.files|map(.id)|join(","))]|join(" ")')" "true leaderboard,my,healthsync"
+assert_eq "$S" "type-select-options" "$(_ce_var my STRAVA_MY_SOURCE | jq -r '[.type, (.options|join("|"))]|join(" ")')" "select api|scrape"
+assert_eq "$S" "type-bool" "$(_ce_var my STRAVA_MY_PRUNE_DELETED | jq -r .type)" "bool"
+assert_eq "$S" "block-tag-number" "$(_ce_var my STRAVA_MY_MAX_PAGES | jq -r .type)" "number"
+assert_eq "$S" "inline-tag-number-adjacent-var" "$(_ce_var my STRAVA_MY_PER_PAGE | jq -r .type)" "number"
+assert_eq "$S" "adjacent-vars-share-description" "$(_ce_var my STRAVA_MY_PER_PAGE | jq -r '.desc|test("How many pages")')" "true"
+assert_eq "$S" "tags-stripped-from-description" "$(_ce_json="$(_ce_get)"; printf '%s' "$_ce_json" | jq -r '[.files[].vars[].desc|select(test("@secret|@public|@type"))]|length')" "0"
+assert_eq "$S" "commented-default-is-inactive" "$(_ce_var my STRAVA_MY_SOURCE | jq -r '[.active, .template, .templateActive]|join(" ")')" "false api false"
+assert_eq "$S" "space-after-hash-default-recognised" "$(_ce_var leaderboard STRAVA_FIRST_SEEN_DATE | jq -r '[.key, .type]|join(" ")')" "STRAVA_FIRST_SEEN_DATE date"
+assert_eq "$S" "section-from-header" "$(_ce_var my STRAVA_MY_BIKE_DATA | jq -r .section)" "Bike service tracker"
+assert_eq "$S" "secret-by-tag" "$(_ce_var my STRAVA_REFRESH_TOKEN | jq -r .secret)" "true"
+assert_eq "$S" "secret-inline-tag" "$(_ce_var my STRAVA_CLIENT_SECRET | jq -r .secret)" "true"
+assert_eq "$S" "public-tag-beats-name-heuristic" "$(_ce_var my STRAVA_TOKEN_REFRESH_MARGIN | jq -r .secret)" "false"
+assert_eq "$S" "secret-value-never-in-get" "$(printf '%s' "$_ce_json" | grep -c '0000000000000000000000000000000000000000')" "0"
+assert_eq "$S" "secret-value-null-but-active" "$(_ce_var my STRAVA_REFRESH_TOKEN | jq -r '[.value, .active]|join(" ")')" " true"
+assert_eq "$S" "plain-value-returned" "$(_ce_var my STRAVA_MY_WEB_DIR | jq -r .value)" "/www/strava/me"
+assert_eq "$S" "untouched-template-not-configured" "$(printf '%s' "$_ce_json" | jq -r '.files[]|select(.id=="leaderboard")|.configured')" "false"
+assert_eq "$S" "missing-conf-flagged" "$(printf '%s' "$_ce_json" | jq -r '.files[]|select(.id=="healthsync")|[.exists,.configured]|join(" ")')" "false false"
+
+# built-in defaults parsed out of the scripts
+assert_eq "$S" "code-default-found" "$(_ce_var my STRAVA_MY_MAX_PAGES | jq -c '.codeDefault')" '{"value":"77","dynamic":false,"others":[]}'
+assert_eq "$S" "code-default-from-colon-equals" "$(_ce_var my STRAVA_MY_CURRENCY | jq -r '.codeDefault.value')" "PLN"
+assert_eq "$S" "code-default-empty-string" "$(_ce_var leaderboard STRAVA_EMAIL_TO | jq -c '[.codeDefault.value, .codeDefault.dynamic]')" '["",false]'
+assert_eq "$S" "code-default-computed-flagged-dynamic" "$(_ce_var my STRAVA_MY_STATE_DIR | jq -r '.codeDefault.dynamic')" "true"
+assert_eq "$S" "code-default-conflict-lists-others" "$(_ce_var my STRAVA_CURL_RETRIES | jq -c '[.codeDefault.value, .codeDefault.others]')" '["3",["5"]]'
+assert_eq "$S" "code-default-absent-is-null" "$(_ce_var my STRAVA_MY_BIRTH_YEAR | jq -c '.codeDefault')" "null"
+assert_eq "$S" "code-default-never-for-secrets" "$(_ce_var my STRAVA_REFRESH_TOKEN | jq -c '.codeDefault')" "null"
+assert_eq "$S" "code-default-secret-text-not-in-get" "$(_ce_get | grep -c 'should-not-leak')" "0"
+
+# reveal: the only way a secret leaves the CGI
+assert_eq "$S" "reveal-returns-secret" "$(_ce_get 'reveal=STRAVA_REFRESH_TOKEN&file=my' | jq -r .value)" "0000000000000000000000000000000000000000"
+assert_eq "$S" "reveal-rejects-bad-key" "$(_ce_get 'reveal=bad%20key&file=my' | jq -r .ok)" "false"
+assert_eq "$S" "reveal-rejects-bad-file" "$(_ce_get 'reveal=STRAVA_REFRESH_TOKEN&file=../etc' | jq -r .ok)" "false"
+
+# a variable appended to a template appears with no page/CGI change
+printf '\n# A brand new option.\n# @type: number\n#STRAVA_BRAND_NEW="7"\n' >> "$_ce/tpl/config-my.example"
+assert_eq "$S" "new-template-var-appears" "$(_ce_var my STRAVA_BRAND_NEW | jq -r '[.type,.template,.desc]|join("|")')" "number|7|A brand new option."
+
+# edits
+_r="$(_ce_post '{"file":"my","set":{"STRAVA_MY_MAX_PAGES":"33","STRAVA_MY_SOURCE":"scrape"},"unset":["STRAVA_MY_BIRTH_YEAR"]}')"
+assert_eq "$S" "post-ok" "$(printf '%s' "$_r" | jq -r '[.ok,.changed]|join(" ")')" "true 3"
+assert_eq "$S" "post-replaces-active-line" "$(grep -c '^STRAVA_MY_MAX_PAGES="33"$' "$_ce/my.conf")" "1"
+assert_eq "$S" "post-activates-commented-default-in-place" "$(grep -A1 '^#STRAVA_MY_SOURCE="api"$' "$_ce/my.conf" | tail -n 1)" 'STRAVA_MY_SOURCE="scrape"'
+assert_eq "$S" "post-keeps-inline-comment" "$(grep -c '^STRAVA_MY_PER_PAGE="200"  # api mode only' "$_ce/my.conf")" "1"
+assert_eq "$S" "post-backup-written" "$([ -f "$_ce/my.conf.bak" ] && echo yes)" "yes"
+assert_eq "$S" "post-mode-600" "$(stat -c %a "$_ce/my.conf")" "600"
+assert_eq "$S" "post-result-is-valid-shell" "$(sh -n "$_ce/my.conf" && echo ok)" "ok"
+assert_eq "$S" "post-roundtrip-via-get" "$(_ce_var my STRAVA_MY_SOURCE | jq -r '[.active,.value]|join(" ")')" "true scrape"
+_r="$(_ce_post '{"file":"my","set":{},"unset":["STRAVA_MY_SOURCE"]}')"
+assert_eq "$S" "unset-comments-line-out" "$(grep -c '^#STRAVA_MY_SOURCE="scrape"$' "$_ce/my.conf")" "1"
+assert_eq "$S" "unset-makes-key-inactive" "$(_ce_var my STRAVA_MY_SOURCE | jq -r .active)" "false"
+_r="$(_ce_post '{"file":"my","set":{"STRAVA_MY_MAX_PAGES":"33"},"unset":[]}')"
+assert_eq "$S" "noop-post-reports-zero-changes" "$(printf '%s' "$_r" | jq -r .changed)" "0"
+
+# new key absent from the file entirely is appended
+_r="$(_ce_post '{"file":"my","set":{"STRAVA_BRAND_NEW":"9"},"unset":[]}')"
+_ce_post '{"file":"my","set":{"STRAVA_MY_CURRENCY":"EUR"},"unset":[]}' >/dev/null
+assert_eq "$S" "post-inserts-after-commented-default" "$(grep -A1 '^#STRAVA_MY_CURRENCY="PLN"$' "$_ce/my.conf" | tail -n 1)" 'STRAVA_MY_CURRENCY="EUR"'
+assert_eq "$S" "post-appends-key-missing-from-conf" "$(tail -n 1 "$_ce/my.conf")" 'STRAVA_BRAND_NEW="9"'
+
+# secrets are editable, and shell metacharacters stay literal
+_evil='a"b$(touch '"$_ce"'/pwned)`id`\x'
+_body="$(jq -nc --arg v "$_evil" '{file:"my",set:{STRAVA_SESSION_COOKIE:$v},unset:[]}')"
+_r="$(_ce_post "$_body")"
+assert_eq "$S" "secret-edit-ok" "$(printf '%s' "$_r" | jq -r .ok)" "true"
+assert_eq "$S" "metacharacters-not-executed" "$([ -e "$_ce/pwned" ] && echo EXECUTED || echo literal)" "literal"
+assert_eq "$S" "metacharacters-roundtrip-exact" "$(_ce_get 'reveal=STRAVA_SESSION_COOKIE&file=my' | jq -r .value)" "$_evil"
+assert_eq "$S" "sourcing-conf-yields-exact-value" "$( . "$_ce/my.conf"; [ "$STRAVA_SESSION_COOKIE" = "$_evil" ] && echo same)" "same"
+
+# credential edits drop the cached session/token derived from the old one
+touch "$_ce/state/strava_csrf.txt" "$_ce/state/strava_session_age.txt" "$_ce/state/token.json"
+_ce_post '{"file":"my","set":{"STRAVA_SESSION_COOKIE":"fresh"},"unset":[]}' >/dev/null
+assert_eq "$S" "cookie-edit-clears-csrf-cache" "$([ -e "$_ce/state/strava_csrf.txt" ] || [ -e "$_ce/state/strava_session_age.txt" ] && echo stale || echo cleared)" "cleared"
+assert_eq "$S" "cookie-edit-keeps-token-cache" "$([ -e "$_ce/state/token.json" ] && echo kept)" "kept"
+_ce_post '{"file":"my","set":{"STRAVA_REFRESH_TOKEN":"new"},"unset":[]}' >/dev/null
+assert_eq "$S" "refresh-token-edit-clears-token-cache" "$([ -e "$_ce/state/token.json" ] && echo stale || echo cleared)" "cleared"
+
+# validation + guards (nothing may be written on rejection)
+_before="$(cksum < "$_ce/my.conf")"
+for _case in \
+    'non-number|{"file":"my","set":{"STRAVA_MY_MAX_PAGES":"abc"},"unset":[]}' \
+    'bad-select|{"file":"my","set":{"STRAVA_MY_SOURCE":"ftp"},"unset":[]}' \
+    'bad-bool|{"file":"my","set":{"STRAVA_MY_PRUNE_DELETED":"yes"},"unset":[]}' \
+    'newline|{"file":"my","set":{"STRAVA_MY_WEB_DIR":"a\nb=c"},"unset":[]}' \
+    'unknown-key|{"file":"my","set":{"PATH":"/x"},"unset":[]}' \
+    'bad-key-name|{"file":"my","set":{"x; rm -rf":"1"},"unset":[]}' \
+    'unknown-file|{"file":"../../etc/passwd","set":{},"unset":[]}' \
+    'non-string-value|{"file":"my","set":{"STRAVA_MY_MAX_PAGES":5},"unset":[]}' \
+    'not-json-object|[1,2]' ; do
+    _cn="${_case%%|*}"; _cb="${_case#*|}"
+    assert_eq "$S" "rejects-$_cn" "$(_ce_post "$_cb" | jq -r .ok)" "false"
+done
+assert_eq "$S" "rejects-wrong-content-type" "$(_ce_post '{"file":"my","set":{"STRAVA_MY_MAX_PAGES":"1"},"unset":[]}' 'text/plain' | jq -r .ok)" "false"
+assert_eq "$S" "rejections-leave-file-untouched" "$(cksum < "$_ce/my.conf")" "$_before"
+
+# configured flag flips once a source differs from its template; missing conf gets created
+assert_eq "$S" "edited-source-is-configured" "$(_ce_get | jq -r '.files[]|select(.id=="my")|.configured')" "true"
+_r="$(_ce_post '{"file":"healthsync","set":{"GOOGLE_REFRESH_TOKEN":"rt"},"unset":[]}')"
+assert_eq "$S" "post-creates-missing-conf" "$(printf '%s' "$_r" | jq -r .ok):$([ -f "$_ce/hs.conf" ] && stat -c %a "$_ce/hs.conf")" "true:600"
+
+# keys only present in the live conf are listed (and editable) under "Other"
+printf 'MY_CUSTOM_KEY="x y"\n' >> "$_ce/lb.conf"
+assert_eq "$S" "unknown-live-key-listed-as-other" "$(_ce_var leaderboard MY_CUSTOM_KEY | jq -r '[.section,.value]|join("|")')" "Other (not in template)|x y"
+
+# every shipped template parses: each active/commented KEY= line is a schema var
+for _t in "config.example:leaderboard" "config-my.example:my" "config-healthsync.example:healthsync"; do
+    _tf="${_t%%:*}"; _tid="${_t#*:}"
+    _want="$(grep -oE '^#? ?[A-Z][A-Z0-9_]*=' "$_ce/tpl/$_tf" | tr -d '# =' | sort -u | wc -l | tr -d ' ')"
+    _have="$(_ce_get | jq -r --arg id "$_tid" '[.files[]|select(.id==$id)|.vars[]|select(.section!="Other (not in template)")|.key]|unique|length')"
+    assert_eq "$S" "all-template-keys-parsed-$_tid" "$_have" "$_want"
+done
+
+# ── apply-paths ──────────────────────────────────────────────────────────────
+# Relocating STRAVA_*_WEB_DIR / *_STATE_DIR: the CGI records the old value
+# server-side (<conf>.paths-from) and strava-apply-paths creates/copies/links.
+S="apply-paths"
+_my0="$(grep '^STRAVA_MY_STATE_DIR=' "$_ce/my.conf" | tail -1 | cut -d'"' -f2)"
+_pf="$_ce/my.conf.paths-from"; rm -f "$_pf"
+assert_eq "$S" "path-var-flagged-relocates" "$(_ce_var my STRAVA_MY_STATE_DIR | jq -r '[.type,.relocates]|join(" ")')" "path true"
+assert_eq "$S" "non-tracked-var-not-relocates" "$(_ce_var my STRAVA_MY_CURRENCY | jq -r .relocates)" "false"
+assert_eq "$S" "no-pending-initially" "$(_ce_var my STRAVA_MY_STATE_DIR >/dev/null; _ce_get | jq -r '.files[]|select(.id=="my")|.pending|length')" "0"
+_ce_post '{"file":"my","set":{"STRAVA_MY_STATE_DIR":"/tmp/ap-new1"},"unset":[]}' >/dev/null
+assert_eq "$S" "pending-recorded-with-old-value" "$(cat "$_pf" 2>/dev/null)" "STRAVA_MY_STATE_DIR=$_my0"
+assert_eq "$S" "pending-in-get" "$(_ce_get | jq -r '.files[]|select(.id=="my")|.pending[0]|[.key,.from,.to]|join(" ")')" "STRAVA_MY_STATE_DIR $_my0 /tmp/ap-new1"
+_ce_post '{"file":"my","set":{"STRAVA_MY_STATE_DIR":"/tmp/ap-new2"},"unset":[]}' >/dev/null
+assert_eq "$S" "second-change-keeps-earliest-old" "$(cat "$_pf" 2>/dev/null)" "STRAVA_MY_STATE_DIR=$_my0"
+_ce_post "{\"file\":\"my\",\"set\":{\"STRAVA_MY_STATE_DIR\":\"$_my0\"},\"unset\":[]}" >/dev/null
+assert_eq "$S" "revert-drops-pending" "$([ -e "$_pf" ] && echo present || echo gone)" "gone"
+assert_eq "$S" "relative-path-rejected" "$(_ce_post '{"file":"my","set":{"STRAVA_MY_STATE_DIR":"rel/dir"},"unset":[]}' | jq -r .ok)" "false"
+assert_eq "$S" "dotdot-path-rejected" "$(_ce_post '{"file":"my","set":{"STRAVA_MY_STATE_DIR":"/a/../b"},"unset":[]}' | jq -r .ok)" "false"
+assert_eq "$S" "apply-with-nothing-pending-rejected" "$(_ce_post '{"action":"apply","file":"my","copy":true}' | jq -r '[.ok,.error]|join(" ")')" "false no path change is pending"
+assert_eq "$S" "client-cannot-supply-copy-source" "$(_ce_post '{"action":"apply","file":"my","from":"/etc"}' | jq -r .ok)" "false"
+
+_ap="$TMP/apply-paths"; rm -rf "$_ap"; mkdir -p "$_ap/www" "$_ap/bin" "$_ap/old/sub"
+echo A > "$_ap/old/a"; echo B > "$_ap/old/sub/b"
+printf '#!/bin/sh\ntouch "%s/synced"\n' "$_ap" > "$_ap/bin/strava-my-activities"; chmod 755 "$_ap/bin/strava-my-activities"
+_ap_run() { # <args...>
+    WWW_ROOT="$_ap/www" CONF_LB="$_ap/none-lb" CONF_ME="$_ap/me.conf" CONF_HS="$_ap/hs.conf" \
+    SYSUPGRADE_CONF="$_ap/sysup" APPLY_LOG="$_ap/log" SYNC_BIN_DIR="$_ap/bin" sh /usr/bin/strava-apply-paths "$@"
+}
+printf 'HEALTHSYNC_STATE_DIR="%s"\n' "$_ap/hs" > "$_ap/hs.conf"
+printf 'STRAVA_MY_STATE_DIR="%s"\n' "$_ap/new" > "$_ap/me.conf"
+printf 'STRAVA_MY_STATE_DIR=%s\n' "$_ap/old" > "$_ap/me.conf.paths-from"
+_ap_run --job my --copy --sync; _rc=$?
+assert_eq "$S" "job-exit-0" "$_rc" "0"
+assert_eq "$S" "job-copies-files" "$(cat "$_ap/new/a" "$_ap/new/sub/b" 2>/dev/null | tr '\n' ' ')" "A B "
+assert_eq "$S" "job-keeps-old-folder" "$(cat "$_ap/old/a" 2>/dev/null)" "A"
+assert_eq "$S" "job-clears-pending" "$([ -e "$_ap/me.conf.paths-from" ] && echo present || echo gone)" "gone"
+assert_eq "$S" "job-runs-sync" "$([ -e "$_ap/synced" ] && echo yes || echo no)" "yes"
+assert_eq "$S" "job-adds-state-dir-to-sysupgrade" "$(grep -cxF "$_ap/new" "$_ap/sysup")" "1"
+assert_eq "$S" "job-log-ends-done" "$(tail -n 1 "$_ap/log")" "==> done."
+assert_eq "$S" "job-running-marker-removed" "$([ -e "$_ap/log.running" ] && echo present || echo gone)" "gone"
+# non-empty target: copy skipped, nothing overwritten
+printf 'STRAVA_MY_STATE_DIR=%s\n' "$_ap/old" > "$_ap/me.conf.paths-from"; echo KEEP > "$_ap/new/mine"; echo CHANGED > "$_ap/old/a"
+_ap_run --job my --copy >/dev/null 2>&1
+assert_eq "$S" "nonempty-target-not-overwritten" "$(cat "$_ap/new/a")" "A"
+assert_eq "$S" "nonempty-target-logged" "$(grep -c 'skipped copy' "$_ap/log")" "1"
+# no --copy: folder created, nothing copied
+printf 'STRAVA_MY_STATE_DIR="%s"\n' "$_ap/new2" > "$_ap/me.conf"; printf 'STRAVA_MY_STATE_DIR=%s\n' "$_ap/old" > "$_ap/me.conf.paths-from"
+_ap_run --job my >/dev/null 2>&1
+assert_eq "$S" "no-copy-creates-empty-dir" "$([ -d "$_ap/new2" ] && [ -z "$(ls -A "$_ap/new2")" ] && echo empty || echo other)" "empty"
+# refused paths keep the change pending and fail
+for _bad in /etc /usr/bin /www/cgi-bin/x; do
+    printf 'STRAVA_MY_STATE_DIR="%s"\n' "$_ap/ok" > "$_ap/me.conf"; printf 'STRAVA_MY_STATE_DIR=%s\n' "$_bad" > "$_ap/me.conf.paths-from"
+    _ap_run --job my --copy >/dev/null 2>&1 && _r=0 || _r=$?
+    assert_eq "$S" "refuses-old-path-$_bad" "$_r$([ -e "$_ap/me.conf.paths-from" ] && echo :pending)" "1:pending"
+done
+printf 'STRAVA_MY_STATE_DIR="%s"\n' "$_ap/old/inner" > "$_ap/me.conf"; printf 'STRAVA_MY_STATE_DIR=%s\n' "$_ap/old" > "$_ap/me.conf.paths-from"
+_ap_run --job my --copy >/dev/null 2>&1 && _r=0 || _r=$?
+assert_eq "$S" "refuses-nested-target" "$_r" "1"
+assert_eq "$S" "unknown-job-rejected" "$(_ap_run --job nope >/dev/null 2>&1 && echo 0 || echo $?)" "2"
+# reconcile: relocated web dir -> /www/strava/me symlink
+printf 'STRAVA_MY_WEB_DIR="%s"\n' "$_ap/webnew" > "$_ap/me.conf"; rm -f "$_ap/me.conf.paths-from"
+_ap_run >/dev/null 2>&1
+assert_eq "$S" "reconcile-links-web-dir" "$(readlink "$_ap/www/strava/me")" "$_ap/webnew"
+_ap_run >/dev/null 2>&1
+assert_eq "$S" "reconcile-idempotent" "$(readlink "$_ap/www/strava/me")" "$_ap/webnew"
+
+
+# ── install-script ───────────────────────────────────────────────────────────
+# Runs the real install.sh against a fake root (INSTALL_ROOT) with stubbed uci /
+# crontab / apk / init.d, twice, to prove a fresh install and a re-run both work.
+S="install-script"
+_is="$TMP/install"; rm -rf "$_is"; mkdir -p "$_is/src" "$_is/root/etc/init.d" "$_is/root/usr/bin" "$_is/stub" "$_is/state/me" "$_is/state/hs"
+# source tree as the repo lays it out (the image installs scripts under their router names)
+for _n in strava-leaderboard strava-my-activities healthsync-activities strava-cron-guard strava-email-monthly strava-apply-paths; do
+    cp "/usr/bin/$_n" "$_is/src/$_n.sh" 2>/dev/null || cp "$(dirname "$0")/../$_n.sh" "$_is/src/$_n.sh"
+done
+cp "$(dirname "$0")"/../*.sh "$_is/src/" 2>/dev/null || true
+for _f in /usr/bin/*.sh; do [ -f "$_f" ] && cp "$_f" "$_is/src/"; done
+cp /etc/strava-restore.sh "$_is/src/strava-restore.sh" 2>/dev/null || cp "$(dirname "$0")/../strava-restore.sh" "$_is/src/"
+cp /usr/share/strava-config/config*.example "$_is/src/" 2>/dev/null || cp "$(dirname "$0")"/../config*.example "$_is/src/"
+if [ -f /opt/install.sh ]; then cp /opt/install.sh "$_is/src/install.sh"; else cp "$(dirname "$0")/../install.sh" "$_is/src/install.sh"; fi
+# the shipped leaderboard template has absolute /www + state paths: point them into the fake root
+sed -i "s#^STRAVA_WEB_DIR=.*#STRAVA_WEB_DIR=\"$_is/root/www/strava\"#; s#^STRAVA_STATE_DIR=.*#STRAVA_STATE_DIR=\"$_is/state/lb\"#" "$_is/src/config.example"
+# stubs: record calls instead of touching the system
+cat > "$_is/stub/uci" <<STUB
+#!/bin/sh
+echo "uci \$*" >> "$_is/uci.log"
+case "\$*" in
+    "-q get uhttpd.main") exit 0 ;;
+    "-q get uhttpd.main.cgi_prefix") echo "/cgi"; exit 0 ;;
+esac
+exit 0
+STUB
+printf '#!/bin/sh\necho "apk $*" >> "%s/pkg.log"\n' "$_is" > "$_is/stub/apk"
+cat > "$_is/stub/crontab" <<STUB
+#!/bin/sh
+if [ "\$1" = "-l" ]; then cat "$_is/cron.txt" 2>/dev/null; else _t="\$(cat)"; printf '%s\\n' "\$_t" > "$_is/cron.txt"; fi
+STUB
+for _s in system uhttpd cron; do printf '#!/bin/sh\necho "%s $*" >> "%s/initd.log"\n' "$_s" "$_is" > "$_is/root/etc/init.d/$_s"; done
+chmod 755 "$_is/stub/"* "$_is/root/etc/init.d/"*
+echo "0 1 * * * echo keep-me" > "$_is/cron.txt"
+# existing my/healthsync configs (must stay untouched); leaderboard conf is missing -> installed from template
+printf 'STRAVA_MY_STATE_DIR="%s"\nSTRAVA_CLIENT_ID="1234"\n' "$_is/state/me" > "$_is/root/etc/strava-my-activities.conf"
+printf 'HEALTHSYNC_STATE_DIR="%s"\n' "$_is/state/hs" > "$_is/root/etc/healthsync-activities.conf"
+_my_sum="$(cksum < "$_is/root/etc/strava-my-activities.conf")"
+printf '#!/bin/sh\necho boot\nexit 0\n' > "$_is/root/etc/rc.local"
+_inst() { PATH="$_is/stub:$PATH" INSTALL_ROOT="$_is/root" sh "$_is/src/install.sh" > "$_is/out.log" 2>&1; }
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "fresh-install-exits-0" "$_rc" "0"
+assert_eq "$S" "main-script-installed-0755" "$(stat -c %a "$_is/root/usr/bin/strava-leaderboard")" "755"
+assert_eq "$S" "apply-paths-installed-0755" "$(stat -c %a "$_is/root/usr/bin/strava-apply-paths")" "755"
+assert_eq "$S" "library-installed-0644" "$(stat -c %a "$_is/root/usr/bin/strava-lib.sh")" "644"
+assert_eq "$S" "every-helper-installed" "$(for _h in dashboard detail bike stats heatmap data-quality settings; do [ -f "$_is/root/usr/bin/strava-my-html-$_h.sh" ] || echo "missing $_h"; done)" ""
+assert_eq "$S" "templates-installed" "$(ls "$_is/root/usr/share/strava-config" | tr '\n' ' ')" "config-healthsync.example config-my.example config.example "
+assert_eq "$S" "missing-conf-created-from-template-0600" "$(stat -c %a "$_is/root/etc/strava-leaderboard.conf")" "600"
+assert_eq "$S" "existing-conf-untouched" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
+assert_eq "$S" "settings-page-written" "$([ -f "$_is/root/www/strava/me/settings.html" ] && [ -x "$_is/root/www/cgi-bin/config-edit" ] && echo yes || echo no)" "yes"
+assert_eq "$S" "settings-cgi-points-at-installed-templates" "$(grep -c "^TPL_DIR=\"$_is/root/usr/share/strava-config\"" "$_is/root/www/cgi-bin/config-edit")" "1"
+assert_eq "$S" "no-settings-warning" "$(grep -c 'WARNING' "$_is/out.log")" "0"
+assert_eq "$S" "timezone-set-via-uci" "$(grep -c 'uci set system.@system\[0\].timezone=' "$_is/uci.log")" "1"
+assert_eq "$S" "uhttpd-cgi-prefix-enabled" "$(grep -c "uci set uhttpd.main.cgi_prefix=/cgi-bin" "$_is/uci.log")" "1"
+assert_eq "$S" "packages-requested" "$(grep -c 'apk add curl jq ca-bundle msmtp' "$_is/pkg.log")" "1"
+assert_eq "$S" "cron-enabled-and-restarted" "$(grep -c '^cron enable\|^cron restart' "$_is/initd.log")" "2"
+assert_eq "$S" "cron-has-six-lines-plus-foreign" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
+assert_eq "$S" "restore-hook-added-once-before-exit" "$(grep -c 'strava-restore.sh' "$_is/root/etc/rc.local")/$(tail -n 1 "$_is/root/etc/rc.local")/$(grep -c 'echo boot' "$_is/root/etc/rc.local")" "1/exit 0/1"
+assert_eq "$S" "restore-script-installed" "$(stat -c %a "$_is/root/etc/strava-restore.sh")" "755"
+assert_eq "$S" "bundle-staged-with-install-script" "$([ -f "$_is/state/me/install-bundle/install.sh" ] && echo yes || echo no)" "yes"
+assert_eq "$S" "sysupgrade-lists-apply-paths-and-states" "$(for _p in /usr/bin/strava-apply-paths /usr/bin/strava-my-html-settings.sh /usr/share/strava-config "$_is/state/me" "$_is/state/hs"; do grep -qxF "$_p" "$_is/root/etc/sysupgrade.conf" || echo "missing $_p"; done)" ""
+_sys1="$(cksum < "$_is/root/etc/sysupgrade.conf")"; _rc1="$(cksum < "$_is/root/etc/rc.local")"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "rerun-exits-0" "$_rc" "0"
+assert_eq "$S" "rerun-sysupgrade-unchanged" "$(cksum < "$_is/root/etc/sysupgrade.conf")" "$_sys1"
+assert_eq "$S" "rerun-rc-local-unchanged" "$(cksum < "$_is/root/etc/rc.local")" "$_rc1"
+assert_eq "$S" "rerun-cron-not-duplicated" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
+assert_eq "$S" "rerun-keeps-existing-conf" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
+
 # ── script-syntax-check ──────────────────────────────────────────────────────
 # Runs sh -n on every .sh script deployed into /opt/ so that:
 #   (a) any syntax error in a changed script is caught here, and
@@ -4322,6 +4621,8 @@ for _f in \
     /usr/bin/strava-my-html-stats.sh \
     /usr/bin/strava-my-html-heatmap.sh \
     /usr/bin/strava-my-html-data-quality.sh \
+    /usr/bin/strava-my-html-settings.sh \
+    /usr/bin/strava-apply-paths \
     /usr/bin/strava-leaderboard \
     /usr/bin/strava-lib.sh \
     /usr/bin/strava-cron-guard \
@@ -4339,6 +4640,7 @@ for _f in \
     /usr/bin/strava-offline.sh \
     /usr/bin/healthsync-fit-import.sh \
     /etc/strava-restore.sh \
+    /opt/install.sh \
 ; do
     _name="$(basename "$_f")"
     _check="$_f"
@@ -4366,6 +4668,7 @@ for _f in \
             strava-leaderboard-html.sh) _alt="$(dirname "$0")/../strava-leaderboard-html.sh" ;;
             strava-offline.sh) _alt="$(dirname "$0")/../strava-offline.sh" ;;
             healthsync-fit-import.sh) _alt="$(dirname "$0")/../healthsync-fit-import.sh" ;;
+            install.sh) _alt="$(dirname "$0")/../install.sh" ;;
             strava-restore.sh) _alt="$(dirname "$0")/../strava-restore.sh" ;;
             *) _alt="" ;;
         esac

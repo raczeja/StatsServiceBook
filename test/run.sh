@@ -13,6 +13,7 @@ BIKE=/usr/bin/strava-my-html-bike.sh
 STATS=/usr/bin/strava-my-html-stats.sh
 HEATMAP=/usr/bin/strava-my-html-heatmap.sh
 DATA_QUALITY=/usr/bin/strava-my-html-data-quality.sh
+SETTINGS=/usr/bin/strava-my-html-settings.sh
 CLUB=/usr/bin/strava-leaderboard-html.sh
 OFFLINE=/usr/bin/strava-offline.sh
 
@@ -30,6 +31,7 @@ awk '/^cat > "\$WEB_DIR\/activity\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "
 awk '/^cat > "\$WEB_DIR\/stats\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "$STATS"     > "$WEB/stats.html"
 awk '/^cat > "\$WEB_DIR\/heatmap\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$HEATMAP" > "$WEB/heatmap.html"
 awk '/^cat > "\$WEB_DIR\/data-quality\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$DATA_QUALITY" > "$WEB/data-quality.html"
+awk '/^cat > "\$WEB_DIR\/settings\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$SETTINGS" > "$WEB/settings.html"
 # Offline layer (service worker + shared client script) for both page trees.
 # (sourced, so sw.js/offline.js/manifest.webmanifest/icon.svg come out exactly as in production)
 ( WEB_DIR="$WEB"; log() { :; }; . "$OFFLINE" )
@@ -80,6 +82,29 @@ chmod 0755 /www/cgi-bin/trigger-sync
   awk '/^  cat <<.CGI.$/{f=1;next} f && /^CGI$/{exit} f' "$DATA_QUALITY"
 } > /www/cgi-bin/update-cookie
 chmod 0755 /www/cgi-bin/update-cookie
+
+# config-edit CGI (Settings page): same preamble the generator prints, but pointed at
+# throw-away confs under /data/settings-test so tests never touch real config.
+# Templates are the real config*.example files shipped by the production image.
+SCONF=/data/settings-test; mkdir -p "$SCONF"
+for _p in "leaderboard:config.example" "my:config-my.example" "healthsync:config-healthsync.example"; do
+  _id="${_p%%:*}"; _tpl="${_p#*:}"
+  case "$_id" in leaderboard) _cf=strava-leaderboard.conf ;; my) _cf=strava-my-activities.conf ;; healthsync) _cf=healthsync-activities.conf ;; esac
+  # healthsync stays an untouched template -> exercises the "not configured" hiding
+  [ -f "$SCONF/$_cf" ] || cp "/usr/share/strava-config/$_tpl" "$SCONF/$_cf"
+done
+# leaderboard + my: pretend the user edited them (differs from the template)
+grep -q '^STRAVA_CLUB_IDS="777"' "$SCONF/strava-leaderboard.conf" || sed -i 's/^STRAVA_CLUB_IDS=.*/STRAVA_CLUB_IDS="777"/' "$SCONF/strava-leaderboard.conf"
+grep -q '^STRAVA_CLIENT_ID="4242"' "$SCONF/strava-my-activities.conf" || sed -i 's/^STRAVA_CLIENT_ID=.*/STRAVA_CLIENT_ID="4242"/' "$SCONF/strava-my-activities.conf"
+{
+  echo '#!/bin/sh'
+  echo 'TPL_DIR="/usr/share/strava-config"'
+  echo "CONF_LB=\"$SCONF/strava-leaderboard.conf\""
+  echo "CONF_ME=\"$SCONF/strava-my-activities.conf\""
+  echo "CONF_HS=\"$SCONF/healthsync-activities.conf\""
+  awk '/^  cat <<.CGI.$/{f=1;next} f && /^CGI$/{exit} f' "$SETTINGS"
+} > /www/cgi-bin/config-edit
+chmod 0755 /www/cgi-bin/config-edit
 
 # drive-auth CGI stub (no real Google credentials in the test container).
 {

@@ -6,6 +6,7 @@
 # 'api'    (default): Strava OAuth API — requires STRAVA_CLIENT_ID/SECRET/TOKEN.
 # 'scrape':           Strava web scrape — requires STRAVA_SESSION_COOKIE only;
 #                     use when the API subscription is unavailable or ends.
+# @type: select(api|scrape)
 #STRAVA_MY_SOURCE="api"
 
 # Strava REST API base URL (api mode). Default: www.strava.com/api/v3 until
@@ -15,11 +16,12 @@
 # --- Required for STRAVA_MY_SOURCE=api (Strava API application) -------------
 # Same app credentials as the leaderboard (same client ID/secret/token).
 STRAVA_CLIENT_ID="12345"
-STRAVA_CLIENT_SECRET="0000000000000000000000000000000000000000"
+STRAVA_CLIENT_SECRET="0000000000000000000000000000000000000000"  # @secret
 
 # A long-lived refresh token for *your own* Strava account, authorized with
 # the `activity:read` scope. `activity:read_all` is needed to include private
 # activities. See README.md "One-time authorization" for how to obtain this.
+# @secret
 STRAVA_REFRESH_TOKEN="0000000000000000000000000000000000000000"
 
 # --- Required for STRAVA_MY_SOURCE=scrape (session cookie) ------------------
@@ -28,45 +30,53 @@ STRAVA_REFRESH_TOKEN="0000000000000000000000000000000000000000"
 # This cookie is valid for ~30 days. The script fetches a CSRF token
 # automatically from /dashboard on first use (cached 25 days).
 # The cookie is NOT needed when STRAVA_MY_SOURCE=api (the default).
+# @secret
 #STRAVA_SESSION_COOKIE="paste_cookie_value_here"
 
 # --- Optional ---------------------------------------------------------------
 # Strava access tokens last ~6h. The cached token is reused until it's within
 # this many seconds of expiry, then refreshed.
+# @public
+# @type: number
 STRAVA_TOKEN_REFRESH_MARGIN="600"
 
 # Your birth year. Used to compute age (current year − birth year) → theoretical
 # max heart rate (220 − age) for zone thresholds on the per-activity detail page.
 # Leave blank to fall back to the activity's recorded max_heartrate instead.
+# @type: number
 #STRAVA_MY_BIRTH_YEAR="1990"
 
 # Longest-climb detection on activity details. The climb must exceed both the
 # sport-specific elevation gain threshold and the minimum horizontal distance.
 # Values are metres. Leave commented to use the defaults below.
+# @type: number
 #STRAVA_MY_CLIMB_MIN_GAIN_RIDE="25"
-#STRAVA_MY_CLIMB_MIN_GAIN_RUN="5"
-#STRAVA_MY_CLIMB_MIN_GAIN_HIKE="10"
-#STRAVA_MY_CLIMB_MIN_GAIN_WALK="3"
-#STRAVA_MY_CLIMB_MIN_GAIN_OTHER="10"
-#STRAVA_MY_CLIMB_MIN_DISTANCE="100"
+#STRAVA_MY_CLIMB_MIN_GAIN_RUN="5"  # @type: number
+#STRAVA_MY_CLIMB_MIN_GAIN_HIKE="10"  # @type: number
+#STRAVA_MY_CLIMB_MIN_GAIN_WALK="3"  # @type: number
+#STRAVA_MY_CLIMB_MIN_GAIN_OTHER="10"  # @type: number
+#STRAVA_MY_CLIMB_MIN_DISTANCE="100"  # @type: number
 
 # Max GPX files to process for climb detection per run (default 50).
 # On first run after cache clear, all activities need computing — this limit
 # prevents the router from being overloaded; remaining files are picked up on
 # the next cron run. Set higher if your router has plenty of RAM/CPU.
+# @type: number
 #STRAVA_CLIMB_BATCH="50"
 
 # How many pages of your activity feed to pull.
 # api mode:    200 activities/page; 20 pages = up to 4000 activities.
 # scrape mode: 20 activities/page (fixed by Strava web); raise MAX_PAGES
 #              if you have more than MAX_PAGES*20 activities (e.g. 472 ÷ 20 = 24).
+# @type: number
 STRAVA_MY_MAX_PAGES="20"
-STRAVA_MY_PER_PAGE="200"  # api mode only; ignored in scrape mode
+STRAVA_MY_PER_PAGE="200"  # api mode only; ignored in scrape mode  @type: number
 
 # Where the dashboard is written (served by uhttpd at http://<router>/strava/me/).
 # To spare the small flash overlay you may point this at roomy persistent
 # storage (e.g. "/mnt/sda5/strava-my-activities/web"); install.sh then symlinks
 # /www/strava/me to it so uhttpd still serves it at the same URL.
+# @type: path
 STRAVA_MY_WEB_DIR="/www/strava/me"
 
 # --- Weather temperature backfill (optional) ----------------------------------
@@ -75,11 +85,13 @@ STRAVA_MY_WEB_DIR="/www/strava/me"
 # API key required). The detail JSON's start_latlng is used when available; set
 # these as a fallback for activities without GPS coordinates.
 # Leave blank to skip weather lookup when no coordinates are available.
+# @type: number
 #WEATHER_LAT="51.11"   # decimal degrees, e.g. latitude of Wroclaw
-#WEATHER_LON="17.03"
+#WEATHER_LON="17.03"  # @type: number
 
 # Where token state is kept. MUST be on persistent storage — on OpenWrt
 # /tmp and /var live in RAM and are wiped on reboot.
+# @type: path
 STRAVA_MY_STATE_DIR="/mnt/sda5/strava-my-activities"
 
 # --- Bike service tracker ---------------------------------------------------
@@ -93,6 +105,7 @@ STRAVA_MY_STATE_DIR="/mnt/sda5/strava-my-activities"
 # CGI_DIR (uhttpd serves /www/cgi-bin as CGI by default). The data file is the
 # single source of truth and MUST be on persistent storage (off RAM-backed
 # /tmp,/var). Defaults to bike-service.json inside STRAVA_MY_STATE_DIR.
+# @type: path
 STRAVA_MY_BIKE_DATA="/mnt/sda5/strava-my-activities/bike-service.json"
 STRAVA_MY_CGI_DIR="/www/cgi-bin"
 
@@ -100,6 +113,7 @@ STRAVA_MY_CGI_DIR="/www/cgi-bin"
 # and healthsync-activities, set RIDE_GOALS_DATA in BOTH configs to the same
 # path — the CGI is regenerated on every script run and the last writer wins,
 # so both scripts must agree on where the data lives.
+# @type: path
 #RIDE_GOALS_DATA="/mnt/sda5/strava-my-activities/ride-goals.json"
 
 # Currency code shown next to costs in the bike-service tracker (default: PLN).
@@ -130,7 +144,7 @@ STRAVA_MY_DEFAULT_BIKE_NAME="My Bike"
 # Optional sender display name / address override (defaults to STRAVA_EMAIL_USER):
 #         STRAVA_EMAIL_FROM="StatsServiceBook <user@gmail.com>"
 #STRAVA_EMAIL_SMTP="smtps://smtp.gmail.com:465"
-#STRAVA_EMAIL_USER="user@gmail.com:app_password"
+#STRAVA_EMAIL_USER="user@gmail.com:app_password"  # @secret
 #STRAVA_EMAIL_FROM=""
 
 # --- Per-activity detail backfill -------------------------------------------
@@ -139,6 +153,7 @@ STRAVA_MY_DEFAULT_BIKE_NAME="My Bike"
 # "details/" subfolder of the web dir, so each file is browsable at
 # http://<router>/strava/me/details/<id>.json (and linked from the dashboard).
 # Put it on roomy persistent storage, not the small flash overlay.
+# @type: path
 STRAVA_MY_DETAIL_DIR="/www/strava/me/details"
 
 # Strava's read API is rate limited (default 100 req / 15 min, 1000 / day for a
@@ -146,9 +161,11 @@ STRAVA_MY_DETAIL_DIR="/www/strava/me/details"
 # files per run, newest activities first; the rest backfill on later daily runs.
 # Set to 0 to disable detail fetching entirely. Raise it to backfill history
 # faster, but keep it comfortably below the 15-minute limit.
+# @type: number
 STRAVA_MY_DETAIL_MAX_PER_RUN="40"
 
 # Seconds to pause between detail fetches, so a burst doesn't trip the limit.
+# @type: number
 STRAVA_MY_DETAIL_SLEEP="1"
 
 # How many GPX files to download per run when back-filling historical activities
@@ -156,6 +173,7 @@ STRAVA_MY_DETAIL_SLEEP="1"
 # Kept deliberately low (default 5) so the backfill spreads across many days
 # rather than triggering Strava's rate limiter in a single run.
 # Set to 0 to disable GPX-only retries entirely.
+# @type: number
 STRAVA_MY_GPX_MAX_PER_RUN="5"
 
 # --- Historical sync --------------------------------------------------------
@@ -167,12 +185,14 @@ STRAVA_MY_GPX_MAX_PER_RUN="5"
 # actually fetched. An empty feed (likely a transient error) never prunes.
 # Set to 0 to disable only the deletion of missing activities; additions and
 # in-place updates of still-present activities always happen regardless.
+# @type: bool
 STRAVA_MY_PRUNE_DELETED="1"
 
 # Set to 0 to skip the Strava API fetch/sync step and just re-render the HTML
 # from the existing local store. Useful while debugging the dashboard or when
 # temporarily blocking outbound requests. The local store and detail files are
 # not touched; only the HTML/JSON output files are regenerated.
+# @type: bool
 #STRAVA_MY_IMPORT_ENABLED="1"
 
 # --- Google Drive connectivity check (optional) -----------------------------
@@ -184,12 +204,13 @@ STRAVA_MY_PRUNE_DELETED="1"
 # to pick up GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN /
 # DRIVE_FOLDER_ID automatically — no duplication needed when both scripts are
 # installed. Override the path here only if your HealthSync config lives elsewhere.
+# @type: path
 #DRIVE_CHECK_CONFIG="/etc/healthsync-activities.conf"
 #
 # If you don't use HealthSync, set the four vars directly instead:
 #GOOGLE_CLIENT_ID="YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com"
-#GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"
-#GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"
+#GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"  # @secret
+#GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"  # @secret
 #DRIVE_FOLDER_ID="YOUR_DRIVE_FOLDER_ID"
 
 # --- Network retry (optional) -----------------------------------------------
@@ -197,8 +218,9 @@ STRAVA_MY_PRUNE_DELETED="1"
 # DNS gap. curl_retry in strava-lib.sh retries any network-level failure.
 # STRAVA_CURL_RETRIES:      number of retries after the first attempt (default 3)
 # STRAVA_CURL_RETRY_DELAY:  seconds to wait between retries (default 15)
+# @type: number
 #STRAVA_CURL_RETRIES="3"
-#STRAVA_CURL_RETRY_DELAY="15"
+#STRAVA_CURL_RETRY_DELAY="15"  # @type: number
 
 # --- Cron self-healing (optional) -------------------------------------------
 # strava-cron-guard wraps every nightly cron run. Its self-healing knobs live

@@ -53,8 +53,8 @@
 # Or just edit /etc/healthsync-activities.conf manually over SSH.
 
 GOOGLE_CLIENT_ID="YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com"
-GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"
-GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"
+GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"  # @secret
+GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"  # @secret
 
 # --- Google Drive folder ----------------------------------------------------
 # The ID of the Drive folder where healthsync.app exports activity files.
@@ -63,14 +63,15 @@ GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"
 DRIVE_FOLDER_ID="YOUR_DRIVE_FOLDER_ID"
 
 # --- Paths (defaults shown; uncomment to override) --------------------------
-#HEALTHSYNC_STATE_DIR="/usr/lib/healthsync"       # persistent store (not tmpfs)
-#HEALTHSYNC_WEB_DIR="/www/strava/me"              # uhttpd web root output dir
-#HEALTHSYNC_BIKE_DATA="/usr/lib/healthsync/bike-service.json"
-#HEALTHSYNC_BIKE_ASSIGN="/usr/lib/healthsync/bike-assignments.json"
-#HEALTHSYNC_CGI_DIR="/www/cgi-bin"
+#HEALTHSYNC_STATE_DIR="/usr/lib/healthsync"       # @type: path persistent store (not tmpfs)
+#HEALTHSYNC_WEB_DIR="/www/strava/me"              # @type: path uhttpd web root output dir
+#HEALTHSYNC_BIKE_DATA="/usr/lib/healthsync/bike-service.json"   # @type: path
+#HEALTHSYNC_BIKE_ASSIGN="/usr/lib/healthsync/bike-assignments.json"   # @type: path
+#HEALTHSYNC_CGI_DIR="/www/cgi-bin"   # @type: path
 # Annual ride-goal data file. If you also run strava-my-activities, set
 # RIDE_GOALS_DATA in BOTH configs to the same path so neither script clobbers
 # the other's CGI pointer. Example (pick any persistent path):
+# @type: path
 #RIDE_GOALS_DATA="/mnt/sda5/healthsync/ride-goals.json"
 
 # --- Default bike name -------------------------------------------------------
@@ -81,6 +82,7 @@ HEALTHSYNC_DEFAULT_BIKE="Kross"
 # Your birth year. Used to compute age (current year − birth year) → theoretical
 # max heart rate (220 − age) for zone thresholds on the per-activity detail page.
 # Leave blank to fall back to the activity's recorded max_heartrate instead.
+# @type: number
 #HEALTHSYNC_BIRTH_YEAR="1990"
 
 # --- Weather temperature backfill (optional) ----------------------------------
@@ -89,16 +91,20 @@ HEALTHSYNC_DEFAULT_BIKE="Kross"
 # API key required). GPS coordinates are extracted from the cached GPX file
 # automatically. Set these as a fallback for activities without a GPX file.
 # Leave blank to skip weather lookup when no coordinates are available.
+# @type: number
 #WEATHER_LAT="51.11"   # decimal degrees, e.g. latitude of Wroclaw
-#WEATHER_LON="17.03"
+#WEATHER_LON="17.03"  # @type: number
 
 # --- Token refresh margin (seconds before expiry to refresh) ----------------
+# @public
+# @type: number
 #HEALTHSYNC_TOKEN_REFRESH_MARGIN="300"
 
 # Set to 0 to skip the Google Drive download/sync step and just re-render the
 # HTML from the existing local store. Useful while debugging the dashboard or
 # when temporarily blocking outbound requests. The local store and cached GPX
 # files are not touched; only the HTML/JSON output files are regenerated.
+# @type: bool
 #HEALTHSYNC_IMPORT_ENABLED="1"
 
 # Run mode: "full" (default) or "keepalive".
@@ -106,6 +112,7 @@ HEALTHSYNC_DEFAULT_BIKE="Kross"
 # only refresh the Google OAuth token and verify Drive folder access, then exit —
 # no files are downloaded, no store is touched, no HTML is written.
 # Switch to "full" (or remove this line) in September when you disable Strava.
+# @type: select(full|keepalive)
 #HEALTHSYNC_MODE="keepalive"
 
 # --- Network retry (optional) -----------------------------------------------
@@ -113,8 +120,9 @@ HEALTHSYNC_DEFAULT_BIKE="Kross"
 # DNS gap. curl_retry in strava-lib.sh retries any network-level failure.
 # STRAVA_CURL_RETRIES:      number of retries after the first attempt (default 3)
 # STRAVA_CURL_RETRY_DELAY:  seconds to wait between retries (default 15)
+# @type: number
 #STRAVA_CURL_RETRIES="3"
-#STRAVA_CURL_RETRY_DELAY="15"
+#STRAVA_CURL_RETRY_DELAY="15"  # @type: number
 
 # --- Strava history migration -----------------------------------------------
 # HealthSync only keeps ~30 days of exports on Google Drive, so switching cold
@@ -128,6 +136,7 @@ HEALTHSYNC_DEFAULT_BIKE="Kross"
 # API stops working the file won't change anyway).
 #
 # Typical path on OpenWrt (default STRAVA_MY_STATE_DIR):
+# @type: path
 #HEALTHSYNC_IMPORT_STRAVA_STORE="/usr/lib/strava-my-activities/activities.ndjson"
 #
 # Bike-service migration: when HEALTHSYNC_IMPORT_STRAVA_STORE is set, the script

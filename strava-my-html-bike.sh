@@ -139,7 +139,7 @@ details.cost-yr[open] summary::before{content:"▾ "}
 <body>
 <div id="pbar"></div>
 <div id="hdr" style="display:flex;align-items:center;gap:.6rem;margin-bottom:.25rem"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><defs><clipPath id="clip"><circle cx="32" cy="32" r="30"/></clipPath><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2a2a2a"/><stop offset="100%" stop-color="#111111"/></linearGradient></defs><circle cx="32" cy="32" r="32" fill="url(#bg)"/><g clip-path="url(#clip)"><polygon points="4,46 13,46 19,32 25,40 32,18 39,32 45,25 51,32 60,32 60,56 4,56" fill="#fc4c02" fill-opacity="0.15"/><polyline points="4,46 13,46 19,32 25,40 32,18 39,32 45,25 51,32 60,32" fill="none" stroke="#fc4c02" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="46" r="2.5" fill="#fc4c02"/><circle cx="60" cy="32" r="2.5" fill="#fc4c02"/></g><path d="M43,13 Q50,7 57,13" fill="none" stroke="#fc4c02" stroke-width="1.8" stroke-linecap="round" opacity="0.45"/><path d="M46,17 Q50,13 54,17" fill="none" stroke="#fc4c02" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><circle cx="50" cy="21" r="2.2" fill="#fc4c02"/><circle cx="32" cy="32" r="31" fill="none" stroke="#fc4c02" stroke-width="0.8" stroke-opacity="0.35"/></svg><h1 style="margin:0">🔧 Bike Service</h1><button id="theme-tog">🌙</button></div>
-<div class="nav"><a href="index.html">&#8592; My Activities</a> <a href="stats.html">📊 My Stats</a> <a href="heatmap.html">&#128506; Heatmap</a> <a href="data-quality.html">&#128203; Data completeness</a> <a id="leaderboard-link" href="../" style="display:none">🏆 Club leaderboard</a></div>
+<div class="nav"><a href="index.html">&#8592; My Activities</a> <a href="stats.html">📊 My Stats</a> <a href="heatmap.html">&#128506; Heatmap</a> <a href="data-quality.html">&#128203; Data completeness</a> <a href="settings.html">&#9881; Settings</a> <a id="leaderboard-link" href="../" style="display:none">🏆 Club leaderboard</a></div>
 <div class="meta" id="meta">Loading…</div>
 <div id="err"></div>
 <div class="bikes" id="bikes"></div>
@@ -233,17 +233,14 @@ function normalizeDictionaries(){
   });
   return changed;
 }
-function dictionarySelect(id, inputId, values, label){
-  return '<label>'+label+'</label><select id="'+id+'" onchange="selectDictionaryValue(\''+inputId+'\',this.value)">'+
-    '<option value="">Choose a suggestion...</option>'+values.map(function(value){
-    return '<option value="'+esc(value)+'">'+esc(value)+'</option>';
-  }).join("")+'</select>';
-}
-function selectDictionaryValue(inputId, value){
-  if(value){
-    var input=document.getElementById(inputId);
-    if(input) input.value=value;
-  }
+// One combo field: a single text input backed by a <datalist> — type to filter the
+// saved suggestions, pick one, or just type a new value.
+function dictionaryField(inputId, label, values, value, placeholder){
+  return '<label>'+label+'</label>'+
+    '<input id="'+inputId+'" list="'+inputId+'-list" autocomplete="off" value="'+esc(value||"")+'" placeholder="'+esc(placeholder||"")+'">'+
+    '<datalist id="'+inputId+'-list">'+values.map(function(v){
+      return '<option value="'+esc(v)+'"></option>';
+    }).join("")+'</datalist>';
 }
 function rememberPartDetails(name, vendor){
   addDictionaryValue("partNames",name);
@@ -897,11 +894,9 @@ function partForm(part){
   }).join("");
   openModal(
     '<h3>'+(part?'Edit part':'Add part')+'</h3>'+
-    dictionarySelect("p-name-choice","p-name",MODEL.partNames,"Choose a part name (optional)")+
-    '<label>Name (or type your own)</label><input id="p-name" value="'+esc(part?part.name:"")+'" placeholder="e.g. Chain, Rear tyre, Brake pads">'+
-    dictionarySelect("p-vendor-choice","p-vendor",MODEL.vendors,"Choose a vendor (optional)")+
-    '<label>Vendor (or type your own)</label><input id="p-vendor" value="'+esc(part?part.vendor:"")+'" placeholder="e.g. Shimano">'+
-    '<label>Model (optional)</label><input id="p-model" value="'+esc(part?part.model:"")+'" placeholder="e.g. Ultegra CS-R8101">'+
+    dictionaryField("p-name","Part name",MODEL.partNames,part?part.name:"","Pick or type, e.g. Chain, Brake pads")+
+    '<div class="row"><div>'+dictionaryField("p-vendor","Vendor (optional)",MODEL.vendors,part?part.vendor:"","e.g. Shimano")+'</div>'+
+    '<div><label>Model (optional)</label><input id="p-model" value="'+esc(part?part.model:"")+'" placeholder="e.g. Ultegra CS-R8101"></div></div>'+
     '<label>Note (optional)</label><textarea id="p-note" placeholder="free text">'+esc(part?part.note:"")+'</textarea>'+
     '<div class="row"><div><label>Installed date</label>'+
       '<input id="f-date" type="date" value="'+esc(date)+'" onchange="recalc()"></div>'+
@@ -984,7 +979,7 @@ window.savePart = function(id){
     var stimen=(el.querySelector(".st-timen")||{value:""}).value;
     var stimeu=(el.querySelector(".st-timeunit")||{value:"months"}).value||"months";
     var existing=null;
-    if(existingPart) existingPart.serviceTypes.forEach(function(st){ if(st.id===stid) existing=st; });
+    if(existingPart && existingPart.serviceTypes) existingPart.serviceTypes.forEach(function(st){ if(st.id===stid) existing=st; });
     serviceTypes.push({id:stid,name:sname,desc:sdesc||undefined,
       alertKm:skm!==""?(+skm||null):null,
       alertH:sh!==""?(+sh||null):null,
@@ -1017,11 +1012,9 @@ window.deletePart = function(id){
 };
 window.showAddStock = function(){
   openModal('<h3>Add to parts inventory</h3>'+
-    dictionarySelect("stock-name-choice","stock-name",MODEL.partNames,"Choose a part name (optional)")+
-    '<label>Part name (or type your own)</label><input id="stock-name" placeholder="e.g. Chain, brake pads, tyre">'+
-    dictionarySelect("stock-vendor-choice","stock-vendor",MODEL.vendors,"Choose a vendor (optional)")+
-    '<label>Vendor (or type your own)</label><input id="stock-vendor" placeholder="e.g. Shimano">'+
-    '<label>Model (optional)</label><input id="stock-model" placeholder="e.g. Ultegra CS-R8101">'+
+    dictionaryField("stock-name","Part name",MODEL.partNames,"","Pick or type, e.g. Chain, brake pads, tyre")+
+    '<div class="row"><div>'+dictionaryField("stock-vendor","Vendor (optional)",MODEL.vendors,"","e.g. Shimano")+'</div>'+
+    '<div><label>Model (optional)</label><input id="stock-model" placeholder="e.g. Ultegra CS-R8101"></div></div>'+
     '<label>Quantity</label><input id="stock-qty" type="number" min="1" step="1" value="1">'+
     '<label>Original install date</label><input id="stock-installed" type="date" value="'+todayStr()+'">'+
     '<label>Distance already used (km)</label><input id="stock-distance" type="number" min="0" step="0.1" value="0">'+
@@ -1117,11 +1110,9 @@ window.saveStock = function(){
 window.showEditStock = function(id){
   var item=MODEL.inventory.filter(function(x){return x.id===id;})[0];if(!item)return;
   openModal('<h3>Edit inventory item</h3>'+
-    dictionarySelect("stock-name-choice","stock-name",MODEL.partNames,"Choose a part name (optional)")+
-    '<label>Part name (or type your own)</label><input id="stock-name" value="'+esc(item.name)+'">'+
-    dictionarySelect("stock-vendor-choice","stock-vendor",MODEL.vendors,"Choose a vendor (optional)")+
-    '<label>Vendor (or type your own)</label><input id="stock-vendor" value="'+esc(item.vendor||"")+'">'+
-    '<label>Model (optional)</label><input id="stock-model" value="'+esc(item.model||"")+'">'+
+    dictionaryField("stock-name","Part name",MODEL.partNames,item.name,"")+
+    '<div class="row"><div>'+dictionaryField("stock-vendor","Vendor (optional)",MODEL.vendors,item.vendor||"","")+'</div>'+
+    '<div><label>Model (optional)</label><input id="stock-model" value="'+esc(item.model||"")+'"></div></div>'+
     '<label>Quantity</label><input id="stock-qty" type="number" min="1" step="1" value="'+(+item.quantity||1)+'">'+
   '<div class="muted">Previously used: '+fmtKm(partHistoryKm(item))+' km · '+(item.serviceTypes||[]).reduce(function(n,st){return n+(st.services||[]).length;},0)+' service records</div>'+
   '<label>Note (optional)</label><textarea id="stock-note">'+esc(item.note||"")+'</textarea>'+
@@ -1359,6 +1350,34 @@ window.drop = function(e, targetId, el){
   persist();
 };
 
+// ---- part: archive directly (no replacement) -------------------------------
+window.showArchivePart = function(id){
+  var b = curBike(), p = findPart(id); if(!b||!p) return;
+  var date = todayStr();
+  openModal(
+    '<h3>Archive: '+esc(p.name)+'</h3>'+
+    '<p class="muted">The part moves to <b>Archived</b>, recording its final mileage. No replacement is installed.</p>'+
+    '<div class="row"><div><label>Archived on</label>'+
+      '<input id="f-date" type="date" value="'+esc(date)+'" onchange="recalc()"></div>'+
+    '<div><label>Mileage (km)</label>'+
+      '<input id="f-mileage" type="number" step="1" value="'+Math.round(bikeMileage(b,date)*10)/10+'">'+
+      '<div class="hint">auto-filled from the date</div></div></div>'+
+    '<label>Reason / note (optional)</label><textarea id="a-note"></textarea>'+
+    '<div class="actions"><button class="btn" onclick="closeModal()">Cancel</button>'+
+    '<button class="btn primary" onclick="saveArchivePart(\''+id+'\')">Archive</button></div>'
+  );
+};
+window.saveArchivePart = function(id){
+  var p = findPart(id); if(!p) return;
+  var note = document.getElementById("a-note").value;
+  p.status = "archived";
+  p.archivedDate = document.getElementById("f-date").value || todayStr();
+  p.archivedMileage = +document.getElementById("f-mileage").value || 0;
+  p.needsReplacement = false;
+  if (note) p.archiveNote = note;
+  closeModal(); persist();
+};
+
 // ---- part: replace (archive + optional successor) -------------------------
 window.showReplace = function(id){
   var b = curBike(), p = findPart(id); if(!b||!p) return;
@@ -1377,19 +1396,24 @@ window.showReplace = function(id){
       '<input id="f-mileage" type="number" step="1" value="'+Math.round(bikeMileage(b,date)*10)/10+'">'+
       '<div class="hint">auto-filled from the date</div></div></div>'+
     '<label>Reason / note (optional)</label><textarea id="r-note" placeholder="e.g. worn out at 0.75 on the chain checker"></textarea>'+
-    '<div class="chk"><input type="checkbox" id="r-new" checked onchange="document.getElementById(\'r-newname\').disabled=!this.checked;document.getElementById(\'r-name-choice\').disabled=!this.checked;document.getElementById(\'r-vendor\').disabled=!this.checked;document.getElementById(\'r-vendor-choice\').disabled=!this.checked;document.getElementById(\'r-model\').disabled=!this.checked;document.getElementById(\'r-cost\').disabled=!this.checked">'+
+    '<div class="chk"><input type="checkbox" id="r-new" checked onchange="syncReplaceFields()">'+
       '<label style="margin:0">Install a replacement now</label></div>'+
-    dictionarySelect("r-name-choice","r-newname",MODEL.partNames,"Choose a part name (optional)")+
-    '<label>New part name (or type your own)</label><input id="r-newname" value="'+esc(p.name)+'">'+
-    dictionarySelect("r-vendor-choice","r-vendor",MODEL.vendors,"Choose a vendor (optional)")+
-    '<label>Vendor (or type your own)</label><input id="r-vendor" value="'+esc(p.vendor||"")+'">'+
-    '<label>Model (optional)</label><input id="r-model" value="'+esc(p.model||"")+'">'+
+    '<label>Replacement from shared inventory (optional)</label><select id="r-stock" onchange="syncReplaceFields()">'+stockOptions+'</select>'+
+    dictionaryField("r-newname","New part name",MODEL.partNames,p.name,"Pick or type")+
+    '<div class="row"><div>'+dictionaryField("r-vendor","Vendor (optional)",MODEL.vendors,p.vendor||"","e.g. Shimano")+'</div>'+
+    '<div><label>Model (optional)</label><input id="r-model" value="'+esc(p.model||"")+'"></div></div>'+
     '<label>New part cost (optional, '+((_CFG&&_CFG.currency)||'PLN')+')</label>'+
     '<input id="r-cost" type="number" step="0.01" min="0" placeholder="e.g. 25.00">'+
-    '<label>Replacement from shared inventory (optional)</label><select id="r-stock" onchange="document.getElementById(\'r-newname\').disabled=!!this.value;document.getElementById(\'r-name-choice\').disabled=!!this.value;document.getElementById(\'r-vendor\').disabled=!!this.value;document.getElementById(\'r-vendor-choice\').disabled=!!this.value;document.getElementById(\'r-model\').disabled=!!this.value;document.getElementById(\'r-cost\').disabled=!!this.value">'+stockOptions+'</select>'+
     '<div class="actions"><button class="btn" onclick="closeModal()">Cancel</button>'+
     '<button class="btn primary" onclick="saveReplace(\''+id+'\')">Replace</button></div>'
   );
+};
+// Free-text replacement fields are only editable when a new part is installed
+// and no inventory item is chosen.
+window.syncReplaceFields = function(){
+  var off = !document.getElementById("r-new").checked || !!document.getElementById("r-stock").value;
+  ["r-newname","r-vendor","r-model","r-cost"].forEach(function(i){ document.getElementById(i).disabled = off; });
+  document.getElementById("r-stock").disabled = !document.getElementById("r-new").checked;
 };
 window.saveReplace = function(id){
   var b = curBike(), p = findPart(id); if(!b||!p) return;
@@ -1422,7 +1446,8 @@ window.saveReplace = function(id){
       var rCostEl = document.getElementById("r-cost");
       var rCost = rCostEl && rCostEl.value !== "" ? +rCostEl.value : null;
       np = { id:uid("p-"), name:nm, vendor:vendor, model:model, note:"", installedDate:date,
-        installedMileage:mi, status:"new", services:[] };
+        installedMileage:mi, status:"new", needsReplacement:false, emailAlert:false,
+        serviceTypes:[{id:uid("st-"),name:"Service",alertKm:null,alertH:null,services:[]}] };
       if(rCost!=null) np.cost=rCost;
     }
     b.parts.push(np);
@@ -1643,6 +1668,7 @@ function render(){
         '<td style="white-space:nowrap">'+
           '<button class="btn sm" onclick="showService(\''+p.id+'\')">Service</button> '+
           '<button class="btn sm" onclick="showReplace(\''+p.id+'\')">Replace</button> '+
+          '<button class="btn sm" onclick="showArchivePart(\''+p.id+'\')">Archive</button> '+
           (MODEL.bikes.length>1?'<button class="btn sm" onclick="showMovePart(\''+p.id+'\')">Move</button> ':'')+
           '<button class="btn sm" onclick="movePartToInventory(\''+p.id+'\')">To inventory</button> '+
           '<button class="btn sm" onclick="editPart(\''+p.id+'\')">Edit</button> '+

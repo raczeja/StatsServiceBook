@@ -93,7 +93,7 @@ cat > "$WEB_DIR/index.html" <<'HTML'
 </head>
 <body>
 <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.25rem"><h1 style="margin:0">🏆 Club Leaderboard</h1><button id="theme-tog">🌙</button></div>
-<div class="nav"><a href="monthly.html">📅 Monthly top 3</a> <a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a></div>
+<div class="nav"><a href="monthly.html">📅 Monthly top 3</a> <a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a> <a href="me/settings.html">&#9881; Settings</a></div>
 <div class="filters">
   <label>Year <select id="year"></select></label>
   <label>Month <select id="month"></select></label>
@@ -655,7 +655,7 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
 </head>
 <body>
 <h1>📅 Monthly Club Top 3</h1>
-<div class="nav"><a href="index.html">🏆 Club leaderboard</a></div>
+<div class="nav"><a href="index.html">🏆 Club leaderboard</a> <a href="me/settings.html">&#9881; Settings</a></div>
 <div class="meta" id="meta">Loading…</div>
 <section id="podium-summary" aria-labelledby="podium-heading"></section>
 <main id="board"></main>

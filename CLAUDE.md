@@ -17,6 +17,8 @@ A **router-native activity stats and bike service tracker** for OpenWrt. A set o
 | [strava-my-html-bike.sh](strava-my-html-bike.sh)                 | Sourced by both main scripts: writes `bike.html` + installs the bike-service CGI + installs the bike-assign CGI.                                                                                                                                                                                                                                                                        |
 | [strava-my-html-stats.sh](strava-my-html-stats.sh)               | Sourced by both main scripts: writes `stats.html` (personal stats summary — yearly/monthly/records/sport breakdown).                                                                                                                                                                                                                                                                    |
 | [strava-my-html-heatmap.sh](strava-my-html-heatmap.sh)           | Sourced by both main scripts: generates `heatmap.json` (downsampled GPS points per activity) + writes `heatmap.html` (full-viewport Leaflet.heat all-activities heatmap with period filter).                                                                                                                                                                                            |
+| [strava-my-html-settings.sh](strava-my-html-settings.sh)         | Sourced by `strava-render-pages.sh` (and run once by `install.sh`): writes `settings.html` + the `config-edit` CGI. The CGI parses `/usr/share/strava-config/config*.example` on every GET into a schema (sections, descriptions, `@secret`/`@public`/`@type` tags) and edits the live `/etc/*.conf` in place (secrets masked in GET, `?reveal=` fetches one). New template variables therefore appear with no page change; tag syntax is documented at the top of the script. |
+| [strava-apply-paths.sh](strava-apply-paths.sh) | Installed to `/usr/bin/strava-apply-paths` (0755). No args = reconcile web symlinks, state dirs and `sysupgrade.conf` (this logic was moved out of `install.sh`, which now calls it). `--job leaderboard|my|healthsync [--copy] [--sync]` applies a pending path change recorded by the `config-edit` CGI in `<conf>.paths-from` (server-side only; the browser never chooses a copy source): validates paths (absolute, no `..`, not a system dir, not nested), copies only into an empty target and never deletes, then reconciles and optionally syncs. Started by the Settings page "Apply paths" button; log in `/tmp/strava-apply-paths.log`. |
 | [strava-my-html-data-quality.sh](strava-my-html-data-quality.sh) | Sourced by `strava-render-pages.sh`: writes `data-quality.html` (activity completeness and latest Strava, HealthSync, and leaderboard sync status).                                                                                                                                                                                                                                     |
 | [strava-my-feed-api.sh](strava-my-feed-api.sh)                   | Sourced by `strava-my-activities.sh` (§2 API branch): pages `/api/v3/athlete/activities`; appends NDJSON to `$TMP/all.ndjson`; sets `reached_end`.                                                                                                                                                                                                                                      |
 | [strava-my-feed-scrape.sh](strava-my-feed-scrape.sh)             | Sourced by `strava-my-activities.sh` (§2 scrape branch): pages `/athlete/training_activities`; normalizes web format → store format; appends NDJSON; sets `reached_end`, increments `_sc_norm_fail`.                                                                                                                                                                                    |
@@ -64,9 +66,18 @@ Run from the repo root on the dev machine:
 # Push updated scripts+helpers and regenerate the dashboard immediately
 scp strava-my-activities.sh root@192.168.1.1:/usr/bin/strava-my-activities `
   && scp strava-lib.sh root@192.168.1.1:/usr/bin/strava-lib.sh `
-  && scp strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh strava-my-html-heatmap.sh strava-my-html-data-quality.sh root@192.168.1.1:/usr/bin/ `
+  && scp strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh strava-my-html-heatmap.sh strava-my-html-data-quality.sh strava-my-html-settings.sh root@192.168.1.1:/usr/bin/ `
+  && ssh root@192.168.1.1 mkdir -p /usr/share/strava-config `
+  && scp config.example config-my.example config-healthsync.example root@192.168.1.1:/usr/share/strava-config/ `
   && scp strava-my-feed-api.sh strava-my-feed-scrape.sh strava-my-detail-backfill.sh strava-my-bike-alert.sh strava-render-pages.sh strava-offline.sh root@192.168.1.1:/usr/bin/ `
   && ssh root@192.168.1.1 strava-my-activities
+```
+
+Also push the Settings "Apply paths" helper once (needed for the Apply paths button):
+
+```powershell
+scp strava-apply-paths.sh root@192.168.1.1:/usr/bin/strava-apply-paths `
+  && ssh root@192.168.1.1 "chmod 0755 /usr/bin/strava-apply-paths; grep -qxF /usr/bin/strava-apply-paths /etc/sysupgrade.conf || echo /usr/bin/strava-apply-paths >> /etc/sysupgrade.conf"
 ```
 
 For the HealthSync script (also push `strava-lib.sh` — it holds the shared weather backfill):
@@ -74,7 +85,9 @@ For the HealthSync script (also push `strava-lib.sh` — it holds the shared wea
 ```powershell
 scp healthsync-activities.sh root@192.168.1.1:/usr/bin/healthsync-activities `
   && scp strava-lib.sh root@192.168.1.1:/usr/bin/strava-lib.sh `
-  && scp healthsync-fit-import.sh strava-render-pages.sh strava-offline.sh strava-my-html-data-quality.sh root@192.168.1.1:/usr/bin/ `
+  && scp healthsync-fit-import.sh strava-render-pages.sh strava-offline.sh strava-my-html-data-quality.sh strava-my-html-settings.sh strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh root@192.168.1.1:/usr/bin/ `
+  && ssh root@192.168.1.1 mkdir -p /usr/share/strava-config `
+  && scp config.example config-my.example config-healthsync.example root@192.168.1.1:/usr/share/strava-config/ `
   && ssh root@192.168.1.1 healthsync-activities
 ```
 
@@ -151,6 +164,9 @@ OpenWrt `sysupgrade` wipes `/usr/bin/`, `/usr/lib/`, and installed packages — 
    /usr/bin/strava-my-html-stats.sh
    /usr/bin/strava-my-html-heatmap.sh
    /usr/bin/strava-my-html-data-quality.sh
+   /usr/bin/strava-my-html-settings.sh
+   /usr/bin/strava-apply-paths
+   /usr/share/strava-config
    /usr/bin/strava-my-feed-api.sh
    /usr/bin/strava-my-feed-scrape.sh
    /usr/bin/strava-my-detail-backfill.sh
@@ -252,6 +268,12 @@ them on a Windows dev box. To validate changes:
 - **Only `curl` + `jq` + `msmtp`** as external deps. Don't introduce `awk`/`sed`/`python`
   dependencies for logic that `jq` can do — `jq` is already required and does
   the aggregation.
+- **No regex in `jq` programs on the router.** OpenWrt's `jq` can be built without
+  Oniguruma: `test`/`match`/`capture`/`sub`/`gsub`/`scan`/`splits`/`split/2` then fail
+  at runtime ("compiled without ONIGURUMA"). Use `startswith`/`endswith`/`ltrimstr`/
+  `rtrimstr`/`split/1`/`contains`/`explode` instead. `test/shell-tests.sh`
+  (`config-edit` suite) re-runs the settings CGI with all regex builtins stubbed to
+  error, so a regression there is caught.
 - **Low RAM / flash.** Prefer streaming/NDJSON over loading everything. The club
   leaderboard store is append-only NDJSON so writes stay cheap on flash; the My
   Activities store is rebuilt once per run (it reconciles edits/deletions against

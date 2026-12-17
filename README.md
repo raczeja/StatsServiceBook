@@ -28,6 +28,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
 | **Activity heatmap**  | `/strava/me/heatmap.html`      | Full-viewport Leaflet heat overlay of all GPS routes; period + sport-type filter                             |
 card for synch is also not updated when Sync C| **Data completeness** | `/strava/me/data-quality.html` | Missing GPS/HR/detail audit, per-source sync health, Sync now buttons, email status + manual send, cookie management |
+| **Settings**          | `/strava/me/settings.html`     | Edit all three config files from the browser (secrets masked but editable); generated from the shipped config templates, so new options appear automatically; hide sources you don't use |
 | **Bike service**      | `/strava/me/bike.html`         | Maintenance log per bike with a cross-bike queue of overdue and upcoming services, auto-mileage, and cost tracking |
 
 ## Features
@@ -171,6 +172,12 @@ The bike tracker also has forms for logging service, replacing or moving a part,
 | :------------------------------------------------------------------------------------------------------: |
 | ![Heatmap](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/heatmap.png) |
 
+|                                                      Settings (config editor)                                                      |
+| :--------------------------------------------------------------------------------------------------------------------------------: |
+| ![Settings](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/settings.png) |
+
+Edit all three config files from the browser. Secrets are masked (👁 to reveal, type to replace), unset options show the script's built-in default, and sources you don't use can be hidden.
+
 | Offline: bike service (router unreachable) | Offline: My Activities |
 | :---: | :---: |
 | ![Bike service offline](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/offline-bike-service.png) | ![My Activities offline](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/offline-my-activities.png) |
@@ -200,7 +207,7 @@ scp -r . root@192.168.1.1:/tmp/strava
 ssh root@192.168.1.1 sh /tmp/strava/install.sh
 ```
 
-**2. Edit the config** (choose one data source):
+**2. Edit the config.** Easiest: open `http://<router-ip>/strava/me/settings.html` and fill in the source(s) you use (untick the ones you don't — e.g. HealthSync — to hide them). Or by hand (choose one data source):
 
 ```sh
 vi /etc/strava-my-activities.conf     # Strava API or scrape mode
@@ -220,6 +227,9 @@ A healthy run ends with `done.`. Any `ERROR:` line means the run aborted — che
 **4. Browse:**
 
 - My Activities: `http://<router-ip>/strava/me/`
+- Settings: `http://<router-ip>/strava/me/settings.html`
+  - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
+  - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
 - Data completeness: `http://<router-ip>/strava/me/data-quality.html`
 - Club leaderboard: `http://<router-ip>/strava/`
 

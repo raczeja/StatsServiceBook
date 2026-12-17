@@ -1025,14 +1025,16 @@ test.describe("bike-modal-crud", () => {
         MODEL.partNames.includes(partName) && MODEL.vendors.includes(vendor), { partName, vendor });
 
       await page.evaluate(() => showAddPart());
-      await page.locator("#p-name").fill("An existing value");
-      await page.locator("#p-name-choice").selectOption("Chain");
-      await expect(page.locator("#p-name")).toHaveValue("Chain");
-      await page.locator("#p-name-choice").selectOption(partName);
-      await expect(page.locator("#p-name")).toHaveValue(partName);
-      await page.locator("#p-vendor").fill("An existing vendor");
-      await page.locator("#p-vendor-choice").selectOption(vendor);
-      await expect(page.locator("#p-vendor")).toHaveValue(vendor);
+      // Single combo inputs backed by datalists (no separate "choose" selects).
+      expect(await page.locator("#p-name-choice").count()).toBe(0);
+      expect(await page.locator("#p-vendor-choice").count()).toBe(0);
+      const listed = (listId) =>
+        page.$$eval(`#${listId} option`, (os) => os.map((o) => o.value));
+      expect(await listed("p-name-list")).toContain(partName);
+      expect(await listed("p-name-list")).toContain("Chain");
+      expect(await listed("p-vendor-list")).toContain(vendor);
+      await expect(page.locator("#p-name")).toHaveAttribute("list", "p-name-list");
+      await expect(page.locator("#p-vendor")).toHaveAttribute("list", "p-vendor-list");
       await page.evaluate(() => closeModal());
     } finally {
       await fetch(BIKE_CGI, {
@@ -1300,6 +1302,94 @@ test.describe("alert-thresholds", () => {
       bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent",
       `expected coloured background on tr.warn td, got: "${bg}"`,
     ).toBeTruthy();
+  });
+});
+
+// ── Legacy parts (no serviceTypes) + direct archive ───────────────────────────
+
+test.describe("part-archive-and-legacy-edit", () => {
+  let page, originalData, roadId;
+  const jsErrors = [];
+  const post = (data) =>
+    fetch(BIKE_CGI, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+
+  test.beforeAll(async ({ browser }) => {
+    originalData = await (await fetch(BIKE_CGI, { cache: "no-store" })).json();
+    const data = JSON.parse(JSON.stringify(originalData));
+    const road = data.bikes.find((b) => b.name === "Road Bike");
+    roadId = road.id;
+    // Legacy-shaped parts: no serviceTypes array at all.
+    ["Legacy Edit Part", "Legacy Archive Part"].forEach((name, i) => {
+      road.parts.push({
+        id: `p-legacy-${i}`, name, vendor: "", model: "", note: "",
+        installedDate: "2026-01-01", installedMileage: 0, status: "new",
+        services: [],
+      });
+    });
+    await post(data);
+    page = await browser.newPage();
+    page.on("pageerror", (e) => jsErrors.push(e));
+    await page.goto(URLS.bike, { waitUntil: "networkidle", timeout: 20000 });
+    await page.waitForSelector(".bikes .tab", { timeout: 10000 });
+    await page.evaluate(() => {
+      const t = Array.from(document.querySelectorAll(".bikes .tab:not(.add)"))
+        .find((el) => el.textContent.includes("Road Bike"));
+      if (t) t.click();
+    });
+    await page.waitForSelector("#bikepanel .big", { timeout: 5000 });
+  });
+
+  test.afterAll(async () => {
+    await post(originalData);
+    if (page) await page.close();
+  });
+
+  test("editing a part without serviceTypes saves without JS error", async () => {
+    jsErrors.length = 0;
+    await page.evaluate(() => editPart("p-legacy-0"));
+    await page.waitForSelector("#p-name", { timeout: 3000 });
+    await page.fill("#p-name", "Legacy Edit Part 2");
+    await page.evaluate(() => savePart("p-legacy-0"));
+    await waitForAsync(page, async (u) => {
+      const d = await (await fetch(u, { cache: "no-store" })).json();
+      return d.bikes.some((b) => b.parts.some(
+        (p) => p.id === "p-legacy-0" && p.name === "Legacy Edit Part 2" && Array.isArray(p.serviceTypes)));
+    }, BIKE_CGI);
+    expect(jsErrors.map((e) => e.message), "no page errors on save").toEqual([]);
+  });
+
+  test("Archive button moves part to archived without replacement", async () => {
+    const btn = await page.$('#bikepanel button[onclick*="showArchivePart(\'p-legacy-1\')"]');
+    expect(btn, "Archive button for part not found").toBeTruthy();
+    await btn.click();
+    await page.waitForSelector("#a-note", { timeout: 3000 });
+    await page.fill("#a-note", "retired early");
+    await page.evaluate(() => saveArchivePart("p-legacy-1"));
+    await waitForAsync(page, async ([u, id]) => {
+      const d = await (await fetch(u, { cache: "no-store" })).json();
+      return d.bikes.some((b) => b.parts.some(
+        (p) => p.id === id && p.status === "archived" && p.archiveNote === "retired early"
+          && !!p.archivedDate && !p.replacedById));
+    }, [BIKE_CGI, "p-legacy-1"]);
+    const data = await (await fetch(BIKE_CGI, { cache: "no-store" })).json();
+    const road = data.bikes.find((b) => b.id === roadId);
+    expect(road.parts.filter((p) => p.name === "Legacy Archive Part").length, "no successor created").toBe(1);
+  });
+
+  test("replacement part created by Replace has serviceTypes", async () => {
+    await page.evaluate(() => showReplace("p-legacy-0"));
+    await page.waitForSelector("#r-note", { timeout: 3000 });
+    await page.evaluate(() => saveReplace("p-legacy-0"));
+    await waitForAsync(page, async (u) => {
+      const d = await (await fetch(u, { cache: "no-store" })).json();
+      const p = d.bikes.flatMap((b) => b.parts).find((x) => x.id === "p-legacy-0");
+      const np = p && p.replacedById && d.bikes.flatMap((b) => b.parts).find((x) => x.id === p.replacedById);
+      return !!np && Array.isArray(np.serviceTypes) && np.serviceTypes.length >= 1;
+    }, BIKE_CGI);
   });
 });
 

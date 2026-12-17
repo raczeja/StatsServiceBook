@@ -32,6 +32,8 @@ COPY strava-my-html-bike.sh      /usr/bin/strava-my-html-bike.sh
 COPY strava-my-html-stats.sh     /usr/bin/strava-my-html-stats.sh
 COPY strava-my-html-heatmap.sh   /usr/bin/strava-my-html-heatmap.sh
 COPY strava-my-html-data-quality.sh /usr/bin/strava-my-html-data-quality.sh
+COPY strava-my-html-settings.sh  /usr/bin/strava-my-html-settings.sh
+COPY strava-apply-paths.sh       /usr/bin/strava-apply-paths
 
 # Logic helper scripts (sourced by main scripts, not run directly)
 COPY strava-my-feed-api.sh        /usr/bin/strava-my-feed-api.sh
@@ -42,6 +44,11 @@ COPY strava-render-pages.sh       /usr/bin/strava-render-pages.sh
 COPY strava-leaderboard-html.sh   /usr/bin/strava-leaderboard-html.sh
 COPY strava-offline.sh            /usr/bin/strava-offline.sh
 COPY healthsync-fit-import.sh     /usr/bin/healthsync-fit-import.sh
+
+# Config templates: the Settings page builds its form from these
+COPY config.example             /usr/share/strava-config/config.example
+COPY config-my.example          /usr/share/strava-config/config-my.example
+COPY config-healthsync.example  /usr/share/strava-config/config-healthsync.example
 
 # Sysupgrade self-heal (router-only; installed to /etc by install.sh)
 COPY strava-restore.sh            /etc/strava-restore.sh
@@ -54,6 +61,7 @@ RUN chmod 0755 \
     /usr/bin/strava-email-monthly \
     /usr/bin/strava-email-weekly \
     /usr/bin/strava-email-yearly \
+    /usr/bin/strava-apply-paths \
  && chmod 0644 \
     /usr/bin/strava-lib.sh \
     /usr/bin/strava-my-html-dashboard.sh \
@@ -62,6 +70,7 @@ RUN chmod 0755 \
     /usr/bin/strava-my-html-stats.sh \
     /usr/bin/strava-my-html-heatmap.sh \
     /usr/bin/strava-my-html-data-quality.sh \
+    /usr/bin/strava-my-html-settings.sh \
     /usr/bin/strava-my-feed-api.sh \
     /usr/bin/strava-my-feed-scrape.sh \
     /usr/bin/strava-my-detail-backfill.sh \

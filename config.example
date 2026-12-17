@@ -2,6 +2,11 @@
 # Copy to /etc/strava-leaderboard.conf and `chmod 600` it (it holds secrets).
 # This file is sourced by /bin/sh, so use KEY="value" with no spaces around '='.
 #
+# Optional tags read by the web Settings page (settings.html) — put them in the comment
+# block above a variable, or inline after it: "@secret" / "@public" (mask / never mask),
+# "@type: number|bool|date|text|select(a|b|c)". Untagged names containing SECRET, TOKEN,
+# PASSW, COOKIE or API_KEY are masked automatically.
+#
 # The club leaderboard reads Strava's web club feed with your browser session
 # cookie. (Strava removed the Club Activities API; the old STRAVA_SOURCE,
 # STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET and STRAVA_REFRESH_TOKEN keys are no
@@ -14,6 +19,7 @@
 # The account must be a member of the club(s) below. Sessions last ~30 days.
 # When the script reports "cookie has expired", paste a fresh value here and the
 # next run will re-verify automatically.
+# @secret
 STRAVA_SESSION_COOKIE="sm7ds67uj17reet9k7k54l0q83gl3oua"
 
 # One or more numeric club IDs, comma-separated. Taken from the club URL:
@@ -25,6 +31,7 @@ STRAVA_CLUB_IDS="123456,123457"
 # --- Optional ---------------------------------------------------------------
 # Ignore scraped activities whose actual start date is before this date (YYYY-MM-DD).
 # Handy to skip old history on a fresh install. Comment it out (or leave empty) to keep all.
+# @type: date
 #STRAVA_SCRAPE_START_DATE="2026-09-01"
 
 # Athletes to hide from the leaderboard — comma-separated "Firstname Lastname" values
@@ -56,6 +63,8 @@ STRAVA_SPORT_TYPE=""
 # Strava access tokens last ~6h. The cached token is reused until it's within
 # this many seconds of expiry, then refreshed. Bump it if a run could ever take
 # longer than the gap between this and the 6h lifetime.
+# @public
+# @type: number
 STRAVA_TOKEN_REFRESH_MARGIN="600"
 
 # Date (YYYY-MM-DD) to stamp newly seen activities with. Defaults to today.
@@ -63,23 +72,28 @@ STRAVA_TOKEN_REFRESH_MARGIN="600"
 # currently shows to the month they were really performed (e.g. 2026-05-15)
 # instead of install day. Affects only activities added during that run, so set
 # it for the first seeding run, then comment it back out for normal daily runs.
+# @type: date
 # STRAVA_FIRST_SEEN_DATE="2026-05-15"
 
 # How many pages of the activities feed to pull (200 activities/page).
+# @type: number
 STRAVA_MAX_PAGES="5"
-STRAVA_PER_PAGE="200"
+STRAVA_PER_PAGE="200"  # @type: number
 
 # Where the dashboard is written (served by uhttpd at http://<router>/strava/).
 # To spare the small flash overlay you may point this at roomy persistent
 # storage (e.g. "/mnt/sda5/strava-leaderboard/web"); install.sh then symlinks
 # the generated files back under /www/strava so uhttpd still serves them.
+# @type: path
 STRAVA_WEB_DIR="/www/strava"
 
 # Where token state + dated JSON snapshots are kept. MUST be on persistent
 # storage — on OpenWrt /tmp and /var live in RAM and are wiped on reboot.
+# @type: path
 STRAVA_STATE_DIR="/mnt/sda5/strava-leaderboard"
 
 # How many daily JSON snapshots to retain before pruning the oldest.
+# @type: number
 STRAVA_KEEP_SNAPSHOTS="90"
 
 # --- Network retry (optional) -----------------------------------------------
@@ -87,8 +101,9 @@ STRAVA_KEEP_SNAPSHOTS="90"
 # DNS gap. curl_retry in strava-lib.sh retries any network-level failure.
 # STRAVA_CURL_RETRIES:      number of retries after the first attempt (default 3)
 # STRAVA_CURL_RETRY_DELAY:  seconds to wait between retries (default 15)
+# @type: number
 #STRAVA_CURL_RETRIES="3"
-#STRAVA_CURL_RETRY_DELAY="15"
+#STRAVA_CURL_RETRY_DELAY="15"  # @type: number
 
 # --- Cron self-healing (optional) -------------------------------------------
 # strava-cron-guard runs before each nightly script and implements two layers
@@ -109,10 +124,10 @@ STRAVA_KEEP_SNAPSHOTS="90"
 # Defaults are conservative — suitable for a stable home network. Raise
 # STRAVA_NET_CHECK_WAIT and STRAVA_CRON_RETRY_DELAY on flaky WAN connections.
 #STRAVA_NET_CHECK_HOST="1.1.1.1"     # IP to ping (Cloudflare DNS; no DNS needed)
-#STRAVA_NET_CHECK_WAIT="120"         # max seconds to wait for network (default 120)
-#STRAVA_NET_CHECK_INTERVAL="15"      # seconds between connectivity polls (default 15)
-#STRAVA_CRON_RETRIES="2"             # retries after the first attempt (0 = no retry)
-#STRAVA_CRON_RETRY_DELAY="300"       # seconds between retries (default 300 = 5 min)
+#STRAVA_NET_CHECK_WAIT="120"         # max seconds to wait for network (default 120)  @type: number
+#STRAVA_NET_CHECK_INTERVAL="15"      # seconds between connectivity polls (default 15)  @type: number
+#STRAVA_CRON_RETRIES="2"             # retries after the first attempt (0 = no retry)  @type: number
+#STRAVA_CRON_RETRY_DELAY="300"       # seconds between retries (default 300 = 5 min)  @type: number
 
 # --- Email (optional) --------------------------------------------------------
 # When configured, email features are enabled:
@@ -156,6 +171,7 @@ STRAVA_KEEP_SNAPSHOTS="90"
 #STRAVA_EMAIL_SMTP="smtps://smtp.gmail.com:465"
 
 # SMTP credentials: "address@gmail.com:app-password" (no spaces).
+# @secret
 #STRAVA_EMAIL_USER="your.address@gmail.com:xxxx-xxxx-xxxx-xxxx"
 
 # From address. Defaults to the address part of STRAVA_EMAIL_USER when omitted.

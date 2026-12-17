@@ -5,6 +5,8 @@
 set -eu
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+# INSTALL_ROOT lets the test suite run this installer against a fake root (default: the real /).
+R="${INSTALL_ROOT:-}"
 BIN="/usr/bin/strava-leaderboard"
 CONF="/etc/strava-leaderboard.conf"
 BIN_ME="/usr/bin/strava-my-activities"
@@ -29,7 +31,7 @@ if [ -n "$TZ_POSIX" ]; then
   uci set system.@system[0].timezone="$TZ_POSIX"
   uci set system.@system[0].zonename='Europe/Warsaw'
   uci commit system
-  /etc/init.d/system reload
+  "$R/etc/init.d/system" reload
 fi
 
 echo "==> installing dependencies (curl, jq, ca-bundle, msmtp)"
@@ -46,80 +48,88 @@ else
 fi
 
 echo "==> installing $BIN"
-cp "$SRC_DIR/strava-leaderboard.sh" "$BIN"
-chmod 0755 "$BIN"
+cp "$SRC_DIR/strava-leaderboard.sh" "$R$BIN"
+chmod 0755 "$R$BIN"
 
-if [ ! -f "$CONF" ]; then
+if [ ! -f "$R$CONF" ]; then
   echo "==> installing config template to $CONF (edit it before running!)"
-  cp "$SRC_DIR/config.example" "$CONF"
-  chmod 0600 "$CONF"
+  cp "$SRC_DIR/config.example" "$R$CONF"
+  chmod 0600 "$R$CONF"
 else
   echo "==> $CONF already exists — leaving it untouched"
 fi
 
 echo "==> installing $BIN_GUARD and email scripts"
-cp "$SRC_DIR/strava-cron-guard.sh"    "$BIN_GUARD"
-chmod 0755 "$BIN_GUARD"
-cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL"
-chmod 0755 "$BIN_EMAIL"
-cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL_WEEKLY"
-chmod 0755 "$BIN_EMAIL_WEEKLY"
-cp "$SRC_DIR/strava-email-monthly.sh" "$BIN_EMAIL_YEARLY"
-chmod 0755 "$BIN_EMAIL_YEARLY"
-rm -f /usr/bin/strava-email-quarterly
+cp "$SRC_DIR/strava-cron-guard.sh"    "$R$BIN_GUARD"
+chmod 0755 "$R$BIN_GUARD"
+cp "$SRC_DIR/strava-email-monthly.sh" "$R$BIN_EMAIL"
+chmod 0755 "$R$BIN_EMAIL"
+cp "$SRC_DIR/strava-email-monthly.sh" "$R$BIN_EMAIL_WEEKLY"
+chmod 0755 "$R$BIN_EMAIL_WEEKLY"
+cp "$SRC_DIR/strava-email-monthly.sh" "$R$BIN_EMAIL_YEARLY"
+chmod 0755 "$R$BIN_EMAIL_YEARLY"
+rm -f "$R/usr/bin/strava-email-quarterly"
 
 echo "==> installing shared library and HTML helpers"
-cp "$SRC_DIR/strava-lib.sh"               /usr/bin/strava-lib.sh
-chmod 0644 /usr/bin/strava-lib.sh
-cp "$SRC_DIR/strava-my-html-dashboard.sh" /usr/bin/strava-my-html-dashboard.sh
-chmod 0644 /usr/bin/strava-my-html-dashboard.sh
-cp "$SRC_DIR/strava-my-html-detail.sh"   /usr/bin/strava-my-html-detail.sh
-chmod 0644 /usr/bin/strava-my-html-detail.sh
-cp "$SRC_DIR/strava-my-html-bike.sh"     /usr/bin/strava-my-html-bike.sh
-chmod 0644 /usr/bin/strava-my-html-bike.sh
-cp "$SRC_DIR/strava-my-html-stats.sh"    /usr/bin/strava-my-html-stats.sh
-chmod 0644 /usr/bin/strava-my-html-stats.sh
-cp "$SRC_DIR/strava-my-html-heatmap.sh" /usr/bin/strava-my-html-heatmap.sh
-chmod 0644 /usr/bin/strava-my-html-heatmap.sh
-cp "$SRC_DIR/strava-my-html-data-quality.sh" /usr/bin/strava-my-html-data-quality.sh
-chmod 0644 /usr/bin/strava-my-html-data-quality.sh
-cp "$SRC_DIR/strava-my-feed-api.sh"        /usr/bin/strava-my-feed-api.sh
-chmod 0644 /usr/bin/strava-my-feed-api.sh
-cp "$SRC_DIR/strava-my-feed-scrape.sh"     /usr/bin/strava-my-feed-scrape.sh
-chmod 0644 /usr/bin/strava-my-feed-scrape.sh
-cp "$SRC_DIR/strava-my-detail-backfill.sh" /usr/bin/strava-my-detail-backfill.sh
-chmod 0644 /usr/bin/strava-my-detail-backfill.sh
-cp "$SRC_DIR/strava-my-bike-alert.sh"      /usr/bin/strava-my-bike-alert.sh
-chmod 0644 /usr/bin/strava-my-bike-alert.sh
-cp "$SRC_DIR/strava-render-pages.sh"       /usr/bin/strava-render-pages.sh
-chmod 0644 /usr/bin/strava-render-pages.sh
-cp "$SRC_DIR/strava-leaderboard-html.sh"   /usr/bin/strava-leaderboard-html.sh
-chmod 0644 /usr/bin/strava-leaderboard-html.sh
-cp "$SRC_DIR/strava-offline.sh"           /usr/bin/strava-offline.sh
-chmod 0644 /usr/bin/strava-offline.sh
-cp "$SRC_DIR/healthsync-fit-import.sh"     /usr/bin/healthsync-fit-import.sh
-chmod 0644 /usr/bin/healthsync-fit-import.sh
+cp "$SRC_DIR/strava-lib.sh"               "$R/usr/bin/strava-lib.sh"
+chmod 0644 "$R/usr/bin/strava-lib.sh"
+cp "$SRC_DIR/strava-my-html-dashboard.sh" "$R/usr/bin/strava-my-html-dashboard.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-dashboard.sh"
+cp "$SRC_DIR/strava-my-html-detail.sh"   "$R/usr/bin/strava-my-html-detail.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-detail.sh"
+cp "$SRC_DIR/strava-my-html-bike.sh"     "$R/usr/bin/strava-my-html-bike.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-bike.sh"
+cp "$SRC_DIR/strava-my-html-stats.sh"    "$R/usr/bin/strava-my-html-stats.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-stats.sh"
+cp "$SRC_DIR/strava-my-html-heatmap.sh" "$R/usr/bin/strava-my-html-heatmap.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-heatmap.sh"
+cp "$SRC_DIR/strava-my-html-data-quality.sh" "$R/usr/bin/strava-my-html-data-quality.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-data-quality.sh"
+cp "$SRC_DIR/strava-my-html-settings.sh"     "$R/usr/bin/strava-my-html-settings.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-settings.sh"
+cp "$SRC_DIR/strava-my-feed-api.sh"        "$R/usr/bin/strava-my-feed-api.sh"
+chmod 0644 "$R/usr/bin/strava-my-feed-api.sh"
+cp "$SRC_DIR/strava-my-feed-scrape.sh"     "$R/usr/bin/strava-my-feed-scrape.sh"
+chmod 0644 "$R/usr/bin/strava-my-feed-scrape.sh"
+cp "$SRC_DIR/strava-my-detail-backfill.sh" "$R/usr/bin/strava-my-detail-backfill.sh"
+chmod 0644 "$R/usr/bin/strava-my-detail-backfill.sh"
+cp "$SRC_DIR/strava-my-bike-alert.sh"      "$R/usr/bin/strava-my-bike-alert.sh"
+chmod 0644 "$R/usr/bin/strava-my-bike-alert.sh"
+cp "$SRC_DIR/strava-render-pages.sh"       "$R/usr/bin/strava-render-pages.sh"
+chmod 0644 "$R/usr/bin/strava-render-pages.sh"
+cp "$SRC_DIR/strava-leaderboard-html.sh"   "$R/usr/bin/strava-leaderboard-html.sh"
+chmod 0644 "$R/usr/bin/strava-leaderboard-html.sh"
+cp "$SRC_DIR/strava-offline.sh"           "$R/usr/bin/strava-offline.sh"
+chmod 0644 "$R/usr/bin/strava-offline.sh"
+cp "$SRC_DIR/healthsync-fit-import.sh"     "$R/usr/bin/healthsync-fit-import.sh"
+chmod 0644 "$R/usr/bin/healthsync-fit-import.sh"
+
+# Config templates: the Settings page (settings.html) parses these on every request
+# to build its form, so a variable added to a template appears there automatically.
+echo "==> installing config templates to /usr/share/strava-config"
+mkdir -p "$R/usr/share/strava-config/"
+cp "$SRC_DIR/config.example" "$SRC_DIR/config-my.example" "$SRC_DIR/config-healthsync.example" "$R/usr/share/strava-config/"
 
 echo "==> installing $BIN_ME"
-cp "$SRC_DIR/strava-my-activities.sh" "$BIN_ME"
-chmod 0755 "$BIN_ME"
+cp "$SRC_DIR/strava-my-activities.sh" "$R$BIN_ME"
+chmod 0755 "$R$BIN_ME"
 
-if [ ! -f "$CONF_ME" ]; then
+if [ ! -f "$R$CONF_ME" ]; then
   echo "==> installing config template to $CONF_ME (edit it before running!)"
-  cp "$SRC_DIR/config-my.example" "$CONF_ME"
-  chmod 0600 "$CONF_ME"
+  cp "$SRC_DIR/config-my.example" "$R$CONF_ME"
+  chmod 0600 "$R$CONF_ME"
 else
   echo "==> $CONF_ME already exists — leaving it untouched"
 fi
 
 echo "==> installing $BIN_HS"
-cp "$SRC_DIR/healthsync-activities.sh" "$BIN_HS"
-chmod 0755 "$BIN_HS"
+cp "$SRC_DIR/healthsync-activities.sh" "$R$BIN_HS"
+chmod 0755 "$R$BIN_HS"
 
-if [ ! -f "$CONF_HS" ]; then
+if [ ! -f "$R$CONF_HS" ]; then
   echo "==> installing config template to $CONF_HS (edit it before running!)"
-  cp "$SRC_DIR/config-healthsync.example" "$CONF_HS"
-  chmod 0600 "$CONF_HS"
+  cp "$SRC_DIR/config-healthsync.example" "$R$CONF_HS"
+  chmod 0600 "$R$CONF_HS"
 else
   echo "==> $CONF_HS already exists — leaving it untouched"
 fi
@@ -137,68 +147,14 @@ conf_val() { # <conf-file> <key> <default>
   ( set +eu; [ -f "$1" ] && . "$1"; eval "printf '%s' \"\${$2:-$3}\"" )
 }
 
-ME_WEB="$(conf_val "$CONF_ME" STRAVA_MY_WEB_DIR /www/strava/me)"
-LB_WEB="$(conf_val "$CONF" STRAVA_WEB_DIR /www/strava)"
-HS_STATE="$(conf_val "$CONF_HS" HEALTHSYNC_STATE_DIR /usr/lib/healthsync)"
-HS_WEB="$(conf_val "$CONF_HS" HEALTHSYNC_WEB_DIR /www/strava/me)"
+# Install the apply-paths helper (also used by the Settings page "Apply paths"
+# button) and run its reconcile: web symlinks, state dirs, sysupgrade entries.
+cp "$SRC_DIR/strava-apply-paths.sh" "$R/usr/bin/strava-apply-paths"
+chmod 0755 "$R/usr/bin/strava-apply-paths"
+HS_STATE="$(conf_val "$R$CONF_HS" HEALTHSYNC_STATE_DIR /usr/lib/healthsync)"
+ME_WEB="$(conf_val "$R$CONF_ME" STRAVA_MY_WEB_DIR "$R/www/strava/me")"
+CONF_LB="$R$CONF" CONF_ME="$R$CONF_ME" CONF_HS="$R$CONF_HS" WWW_ROOT="$R/www" SYSUPGRADE_CONF="$R/etc/sysupgrade.conf" "$R/usr/bin/strava-apply-paths"
 
-# My activities is served at a leaf path -> a single directory symlink.
-if [ "$ME_WEB" != "/www/strava/me" ]; then
-  echo "==> linking /www/strava/me -> $ME_WEB (relocated web dir)"
-  mkdir -p /www/strava "$ME_WEB"
-  [ -e /www/strava/me ] && [ ! -L /www/strava/me ] && rm -rf /www/strava/me
-  ln -sfn "$ME_WEB" /www/strava/me
-fi
-
-# /www/strava also holds the 'me' entry, so keep it a real dir and symlink only
-# the files the leaderboard generates into the relocated web dir.
-if [ "$LB_WEB" != "/www/strava" ]; then
-  LB_CLUB_IDS="$(conf_val "$CONF" STRAVA_CLUB_IDS "$(conf_val "$CONF" STRAVA_CLUB_ID "")")"
-  echo "==> linking /www/strava/{activities.json,index.html,monthly.html,sw.js,offline.js,manifest.webmanifest,icon-192.png,icon-512.png,leaderboard-sync-status.json,leaderboard-sync-live.log,leaderboard-sync-running,leaderboard_<club>.json} -> $LB_WEB"
-  mkdir -p /www/strava "$LB_WEB"
-  for f in activities.json index.html monthly.html sw.js offline.js manifest.webmanifest icon-192.png icon-512.png leaderboard-sync-status.json leaderboard-sync-live.log leaderboard-sync-running; do
-    [ -e "/www/strava/$f" ] && [ ! -L "/www/strava/$f" ] && rm -f "/www/strava/$f"
-    ln -sfn "$LB_WEB/$f" "/www/strava/$f"
-  done
-  old_IFS="$IFS"; IFS=","
-  for club_id in $LB_CLUB_IDS; do
-    club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
-    [ -n "$club_id" ] || continue
-    f="leaderboard_${club_id}.json"
-    [ -e "/www/strava/$f" ] && [ ! -L "/www/strava/$f" ] && rm -f "/www/strava/$f"
-    ln -sfn "$LB_WEB/$f" "/www/strava/$f"
-  done
-  IFS="$old_IFS"
-fi
-
-# HealthSync state dir — must exist before the first run (may be on a USB mount).
-echo "==> ensuring HealthSync state dir: $HS_STATE"
-mkdir -p "$HS_STATE"
-
-# HealthSync shares the served path /www/strava/me with My Activities.
-# Two cases when HS_WEB is relocated:
-#   Coexistence (ME_WEB is still the default real dir): Strava owns /www/strava/me,
-#   so only symlink drive-status.json there so the Strava dashboard can show the
-#   Google Drive token status without clobbering Strava's files.
-#   HealthSync-primary (ME_WEB also relocated): safe to create the full directory
-#   symlink /www/strava/me → HS_WEB so uhttpd serves HealthSync's output.
-if [ "$HS_WEB" != "/www/strava/me" ]; then
-  mkdir -p /www/strava "$HS_WEB"
-  if [ "$ME_WEB" = "/www/strava/me" ]; then
-    echo "==> coexistence: linking /www/strava/me/drive-status.json -> $HS_WEB/drive-status.json"
-    ln -sf "$HS_WEB/drive-status.json" /www/strava/me/drive-status.json
-  elif [ "$ME_WEB" != "$HS_WEB" ] && [ -f "$ME_WEB/activities.json" ] && \
-       { [ ! -f "$HS_WEB/activities.json" ] || [ "$ME_WEB/activities.json" -nt "$HS_WEB/activities.json" ]; }; then
-    # Both sources relocated to different dirs: keep the link to whichever one
-    # actually holds the newer output, so a stale/empty HealthSync dir can't
-    # shadow the My Activities pages.
-    echo "==> keeping /www/strava/me -> $ME_WEB ($ME_WEB has newer output than $HS_WEB)"
-  else
-    echo "==> linking /www/strava/me -> $HS_WEB (relocated HealthSync web dir)"
-    [ -e /www/strava/me ] && [ ! -L /www/strava/me ] && rm -rf /www/strava/me
-    ln -sfn "$HS_WEB" /www/strava/me
-  fi
-fi
 
 # --- Ensure uhttpd serves the bike-service CGI --------------------------------
 # The My Activities "Bike service" page (http://<router>/strava/me/bike.html)
@@ -211,17 +167,35 @@ if command -v uci >/dev/null 2>&1 && uci -q get uhttpd.main >/dev/null 2>&1; the
     echo "==> enabling uhttpd CGI (cgi_prefix=/cgi-bin) for the bike-service page"
     uci set uhttpd.main.cgi_prefix='/cgi-bin'
     uci commit uhttpd
-    /etc/init.d/uhttpd reload
+    "$R/etc/init.d/uhttpd" reload
   else
     echo "==> uhttpd CGI already enabled (cgi_prefix=/cgi-bin)"
   fi
 fi
 
+# --- Settings page (fresh-install bootstrap) -----------------------------------
+# settings.html + the config-edit CGI are normally regenerated by every sync run,
+# but a sync can't render until its credentials are filled in - so write them now.
+# That makes http://<router>/strava/me/settings.html usable straight after install,
+# which is where you enter those credentials. Safe to re-run.
+echo "==> writing the Settings page (http://<router-ip>/strava/me/settings.html)"
+(
+  CGI_DIR="${STRAVA_MY_CGI_DIR:-$R/www/cgi-bin}"; WEB_DIR="$ME_WEB"
+  STRAVA_CONFIG_TEMPLATES="$R/usr/share/strava-config"
+  STRAVA_LEADERBOARD_CONF="$R$CONF"; STRAVA_MY_CONF="$R$CONF_ME"; HEALTHSYNC_CONF="$R$CONF_HS"
+  log() { echo "    $*"; }
+  mkdir -p "$CGI_DIR" "$WEB_DIR"
+  # shellcheck disable=SC1091
+  . "$R/usr/bin/strava-my-html-settings.sh"
+  # shellcheck disable=SC1091
+  . "$R/usr/bin/strava-offline.sh"
+) || echo "WARNING: could not write the Settings page (it is rewritten on the next sync run)"
+
 # --- Sysupgrade self-heal -----------------------------------------------------
 # sysupgrade wipes /usr/bin and packages but keeps /etc. Stage a copy of this
 # repo on persistent storage and install a boot hook (/etc/rc.local ->
 # /etc/strava-restore.sh) that re-runs install.sh when the scripts are gone.
-ME_STATE="$(conf_val "$CONF_ME" STRAVA_MY_STATE_DIR /usr/lib/strava-my-activities)"
+ME_STATE="$(conf_val "$R$CONF_ME" STRAVA_MY_STATE_DIR /usr/lib/strava-my-activities)"
 BUNDLE_DIR="${STRAVA_BUNDLE_DIR:-$ME_STATE/install-bundle}"
 echo "==> staging install bundle in $BUNDLE_DIR"
 mkdir -p "$BUNDLE_DIR"
@@ -229,47 +203,47 @@ if [ "$SRC_DIR" != "$BUNDLE_DIR" ]; then
   cp "$SRC_DIR"/*.sh "$SRC_DIR"/config*.example "$BUNDLE_DIR"/
 fi
 
-cp "$SRC_DIR/strava-restore.sh" /etc/strava-restore.sh
-chmod 0755 /etc/strava-restore.sh
-printf 'STRAVA_BUNDLE_DIR="%s"\n' "$BUNDLE_DIR" > /etc/strava-restore.conf
+cp "$SRC_DIR/strava-restore.sh" "$R/etc/strava-restore.sh"
+chmod 0755 "$R/etc/strava-restore.sh"
+printf 'STRAVA_BUNDLE_DIR="%s"\n' "$BUNDLE_DIR" > "$R/etc/strava-restore.conf"
 
 RESTORE_LINE='[ -f /usr/bin/strava-lib.sh ] || sh /etc/strava-restore.sh >/dev/null 2>&1 &'
-if ! grep -qF 'strava-restore.sh' /etc/rc.local 2>/dev/null; then
+if ! grep -qF 'strava-restore.sh' "$R/etc/rc.local" 2>/dev/null; then
   echo "==> adding sysupgrade restore hook to /etc/rc.local"
-  _rc_tmp="/etc/rc.local.new"
+  _rc_tmp="$R/etc/rc.local.new"
   _rc_done=0
   : > "$_rc_tmp"
-  if [ -f /etc/rc.local ]; then
+  if [ -f "$R/etc/rc.local" ]; then
     while IFS= read -r _line || [ -n "$_line" ]; do
       if [ "$_rc_done" = 0 ] && [ "$_line" = "exit 0" ]; then
         printf '%s\n' "$RESTORE_LINE" >> "$_rc_tmp"; _rc_done=1
       fi
       printf '%s\n' "$_line" >> "$_rc_tmp"
-    done < /etc/rc.local
+    done < "$R/etc/rc.local"
   fi
   if [ "$_rc_done" = 0 ]; then
     printf '%s\nexit 0\n' "$RESTORE_LINE" >> "$_rc_tmp"
   fi
   chmod 0755 "$_rc_tmp"
-  mv "$_rc_tmp" /etc/rc.local
+  mv "$_rc_tmp" "$R/etc/rc.local"
 else
   echo "==> /etc/rc.local restore hook already present"
 fi
 
 # Keep everything the restore needs across sysupgrade (append missing only).
 echo "==> ensuring /etc/sysupgrade.conf lists installed files and state"
-touch /etc/sysupgrade.conf
+touch "$R/etc/sysupgrade.conf"
 for _p in \
     "$BIN" "$BIN_ME" "$BIN_HS" "$BIN_GUARD" "$BIN_EMAIL" "$BIN_EMAIL_WEEKLY" "$BIN_EMAIL_YEARLY" \
     /usr/bin/strava-lib.sh /usr/bin/strava-my-html-dashboard.sh /usr/bin/strava-my-html-detail.sh \
     /usr/bin/strava-my-html-bike.sh /usr/bin/strava-my-html-stats.sh /usr/bin/strava-my-html-heatmap.sh \
-    /usr/bin/strava-my-html-data-quality.sh /usr/bin/strava-my-feed-api.sh /usr/bin/strava-my-feed-scrape.sh \
+    /usr/bin/strava-my-html-data-quality.sh /usr/bin/strava-my-html-settings.sh /usr/bin/strava-apply-paths /usr/share/strava-config /usr/bin/strava-my-feed-api.sh /usr/bin/strava-my-feed-scrape.sh \
     /usr/bin/strava-my-detail-backfill.sh /usr/bin/strava-my-bike-alert.sh /usr/bin/strava-render-pages.sh \
     /usr/bin/strava-leaderboard-html.sh /usr/bin/healthsync-fit-import.sh /usr/bin/strava-offline.sh \
     /etc/uhttpd.crt /etc/uhttpd.key "$CONF" "$CONF_ME" "$CONF_HS" \
     /etc/rc.local /etc/strava-restore.sh /etc/strava-restore.conf \
-    "$(conf_val "$CONF" STRAVA_STATE_DIR /usr/lib/strava-leaderboard)" "$ME_STATE" "$HS_STATE" "$BUNDLE_DIR"; do
-  grep -qxF "$_p" /etc/sysupgrade.conf || echo "$_p" >> /etc/sysupgrade.conf
+    "$(conf_val "$R$CONF" STRAVA_STATE_DIR /usr/lib/strava-leaderboard)" "$ME_STATE" "$HS_STATE" "$BUNDLE_DIR"; do
+  grep -qxF "$_p" "$R/etc/sysupgrade.conf" || echo "$_p" >> "$R/etc/sysupgrade.conf"
 done
 
 echo "==> scheduling runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY'"
@@ -296,12 +270,16 @@ CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >
   echo "$CRON_LINE_EMAIL_WEEKLY"
   echo "$CRON_LINE_EMAIL_YEARLY"
 } | crontab -
-/etc/init.d/cron enable
-/etc/init.d/cron restart
+"$R/etc/init.d/cron" enable
+"$R/etc/init.d/cron" restart
 
 cat <<EOF
 
 ==> Done. Next steps:
+
+    Easiest: open http://<router-ip>/strava/me/settings.html and fill in the
+    configuration of the sources you use there (hide the ones you don't).
+    Or edit the files by hand, as below.
 
     Club leaderboard:
     1) Edit your secrets:        vi $CONF

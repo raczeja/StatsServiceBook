@@ -35,6 +35,7 @@ COPY test/heatmap.sample.json         /opt/heatmap.sample.json
 COPY test/cities.sample.json          /opt/cities.sample.json
 COPY test/run.sh                      /opt/run.sh
 COPY test/shell-tests.sh              /opt/shell-tests.sh
+COPY install.sh                       /opt/install.sh
 RUN chmod 0755 /opt/run.sh /opt/shell-tests.sh
 
 EXPOSE 8080

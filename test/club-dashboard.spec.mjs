@@ -283,6 +283,17 @@ test.describe("club-dashboard", () => {
     expect(await page.evaluate(async (url) => (await fetch(url)).status, href)).toBe(200);
   });
 
+  test("settings-link-in-nav", async () => {
+    const href = await page.getAttribute('.nav a[href="me/settings.html"]', "href");
+    expect(href).toBe("me/settings.html");
+    expect(await page.evaluate(async (url) => (await fetch(url)).status, href)).toBe(200);
+  });
+
+  test("monthly-page-has-settings-link", async () => {
+    const html = await page.evaluate(async () => (await fetch("monthly.html")).text());
+    expect(html).toContain('href="me/settings.html"');
+  });
+
   test("fmtKm-thousand-separator", async () => {
     // Club leaderboard fmtKm uses narrow no-break space (U+202F) as thousands separator.
     const formatted = await page.evaluate(() => fmtKm(1234567));

@@ -30,6 +30,7 @@ const PAGES = [
   { name: "activity-detail",      url: `${BASE}/activity.html?id=18784255013`,     dark: false },
   { name: "bike-service",         url: `${BASE}/bike.html`,                        dark: false },
   { name: "data-quality",         url: `${BASE}/data-quality.html`,                dark: false },
+  { name: "settings",             url: `${BASE}/settings.html`,                    dark: false },
   // Dark mode variants
   { name: "my-activities-dark",   url: `${BASE}/index.html`,                       dark: true  },
   { name: "stats-dark",           url: `${BASE}/stats.html`,                       dark: true  },

@@ -17,4 +17,5 @@ export const URLS = {
   activityMultiClimb: `${BASE}/activity.html?id=multiclimb-2026-08-01`,
   activityWalk: `${BASE}/activity.html?id=3`,
   bike: `${BASE}/bike.html`,
+  settings: `${BASE}/settings.html`,
 };
