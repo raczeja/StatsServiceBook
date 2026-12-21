@@ -251,6 +251,8 @@ The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Ras
 docker run -d --name statsservicebook -p 80:80 -v statsservicebook_data:/data -e TZ=Europe/Warsaw -e RUN_ON_START=1 jraczek/statsservicebook:latest
 ```
 
+The container log (`docker logs statsservicebook`) ends with the URLs to open, and `http://localhost/` redirects to the dashboard. If port 80 is taken, or something else on Windows answers there with a 404 (IIS/http.sys), map another port with `-p 8080:80` and use `http://localhost:8080/...`.
+
 Prefer compose? `docker compose up -d` does the same. Podman (rootless): use `-p 8080:80` and the image `docker.io/jraczek/statsservicebook:latest`.
 
 **Step 2 — Enter your credentials.** Open <http://localhost/strava/me/settings.html> (with Podman: `http://localhost:8080/...`; on another machine use its IP instead of `localhost`). Fill in the one data source you use (Strava API, Strava scrape cookie, or HealthSync), then click save. Settings are kept in the `/data` volume, so they survive restarts and upgrades. Leave the folder options as they are.

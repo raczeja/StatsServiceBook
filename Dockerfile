@@ -102,6 +102,13 @@ ENV STRAVA_CONFIG=/data/config/strava-leaderboard.conf \
     HEALTHSYNC_CONFIG=/data/config/healthsync-activities.conf \
     HEALTHSYNC_CONF=/data/config/healthsync-activities.conf
 
+LABEL org.opencontainers.image.title="StatsServiceBook" \
+      org.opencontainers.image.source="https://github.com/raczeja/StatsServiceBook" \
+      org.opencontainers.image.description="Activity stats + bike service tracker. After starting, open http://localhost/strava/me/settings.html (use the host port you mapped with -p)."
+
 EXPOSE 80
+
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
+  CMD wget -q -O /dev/null http://127.0.0.1/strava/me/settings.html || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]

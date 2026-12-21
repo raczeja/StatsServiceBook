@@ -95,10 +95,25 @@ fi
   # shellcheck disable=SC1091
   . "${SSB_SETTINGS_SH:-/usr/bin/strava-my-html-settings.sh}"
 ) || echo "WARNING: could not write the Settings page"
+# The Settings page's "Run sync now" button POSTs to /cgi-bin/trigger-sync, which the
+# renderer only writes after a *successful* sync - so on a fresh container (or while the
+# credentials are still wrong) it would 404. Extract that one CGI from the installed
+# helper now (single source of truth) so the button works from the very first start.
+_dq="${SSB_DQ_SH:-/usr/bin/strava-my-html-data-quality.sh}"
+if [ -f "$_dq" ] && [ ! -x "$CGI/trigger-sync" ]; then
+  sed -n '/^cat > "\$CGI_DIR\/trigger-sync" <<.CGI.$/,/^CGI$/p' "$_dq" | sed '1d;$d' > "$CGI/trigger-sync"
+  chmod 0755 "$CGI/trigger-sync"
+  echo "==> wrote $CGI/trigger-sync"
+fi
 if [ ! -f "$WEB/strava/me/index.html" ]; then
   printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=settings.html"><a href="settings.html">Open Settings</a>\n' \
     > "$WEB/strava/me/index.html"
 fi
+
+# Landing page at the web root, so http://localhost/ (or whatever host port was
+# mapped) lands on the dashboard instead of a directory listing / 404.
+printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=strava/me/"><a href="strava/me/">StatsServiceBook</a>\n' \
+  > "$WEB/index.html"
 
 [ "${SSB_PREPARE_ONLY:-0}" = 1 ] && exit 0
 
@@ -109,5 +124,15 @@ if [ "${RUN_ON_START:-0}" = "1" ]; then
   done
 fi
 
-echo "==> serving on :80 - open http://localhost/strava/me/settings.html to configure"
+cat <<'BANNER'
+==> serving on :80 inside the container
+==>
+==>   Open (replace PORT with the host port you mapped with -p PORT:80;
+==>   leave it out if you mapped 80):
+==>     Settings (first-time setup): http://localhost:PORT/strava/me/settings.html
+==>     My activities dashboard:     http://localhost:PORT/strava/me/
+==>     Club leaderboard:            http://localhost:PORT/strava/
+==>
+==>   Port 80 busy or answering 404 (e.g. Windows IIS)? Use -p 8080:80
+BANNER
 exec lighttpd -D -f /etc/lighttpd/lighttpd.conf

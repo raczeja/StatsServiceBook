@@ -6040,6 +6040,11 @@ assert_eq "$S" "cgi-edits-the-live-volume-file-not-etc-symlink" \
     "$(grep -c "^CONF_ME=\"$_de/data/config/strava-my-activities.conf\"" "$_de/www/cgi-bin/config-edit")" "1"
 assert_eq "$S" "placeholder-index-redirects-to-settings" \
     "$(grep -c 'url=settings.html' "$_de/www/strava/me/index.html")" "1"
+[ -x "$_de/www/cgi-bin/trigger-sync" ] && ok "$S" "trigger-sync-cgi-written-before-first-sync" || err "$S" "trigger-sync-cgi-written-before-first-sync" "missing"
+assert_eq "$S" "trigger-sync-cgi-syntax-valid-and-complete" \
+    "$(sh -n "$_de/www/cgi-bin/trigger-sync" 2>&1 && grep -c 'leaderboard) _cmd=' "$_de/www/cgi-bin/trigger-sync")" "1"
+assert_eq "$S" "web-root-redirects-to-dashboard" \
+    "$(grep -c 'url=strava/me/' "$_de/www/index.html")" "1"
 
 # Second start: user edits survive, and a real index.html is not clobbered.
 printf 'STRAVA_REFRESH_TOKEN="keepme"\n' >> "$_de/data/config/strava-my-activities.conf"
