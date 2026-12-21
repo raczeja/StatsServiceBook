@@ -117,13 +117,6 @@ printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content=
 
 [ "${SSB_PREPARE_ONLY:-0}" = 1 ] && exit 0
 
-# Optional first-run: execute each configured source once before handing off.
-if [ "${RUN_ON_START:-0}" = "1" ]; then
-  for _j in leaderboard my healthsync; do
-    ssb-run "$_j" 2>&1 || echo "ERROR: $_j failed"
-  done
-fi
-
 cat <<'BANNER'
 ==> serving on :80 inside the container
 ==>
@@ -135,4 +128,14 @@ cat <<'BANNER'
 ==>
 ==>   Port 80 busy or answering 404 (e.g. Windows IIS)? Use -p 8080:80
 BANNER
+
+# Optional first-run: execute each configured source once before handing off.
+if [ "${RUN_ON_START:-0}" = "1" ]; then
+  echo "==> RUN_ON_START=1: running initial sync (pages are available once it finishes)"
+  for _j in leaderboard my healthsync; do
+    ssb-run "$_j" 2>&1 || echo "ERROR: $_j failed"
+  done
+  echo "==> initial sync finished"
+fi
+
 exec lighttpd -D -f /etc/lighttpd/lighttpd.conf
