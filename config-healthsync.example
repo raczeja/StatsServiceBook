@@ -52,14 +52,18 @@
 #   ssh root@<router-ip> "sed -i 's/GOOGLE_REFRESH_TOKEN=.*/GOOGLE_REFRESH_TOKEN=\"<new_token>\"/' /etc/healthsync-activities.conf"
 # Or just edit /etc/healthsync-activities.conf manually over SSH.
 
+# @required
 GOOGLE_CLIENT_ID="YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com"
-GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"  # @secret
-GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"  # @secret
+# @required @secret
+GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"
+# @required @secret
+GOOGLE_REFRESH_TOKEN="YOUR_GOOGLE_REFRESH_TOKEN"
 
 # --- Google Drive folder ----------------------------------------------------
 # The ID of the Drive folder where healthsync.app exports activity files.
 # Find it in the URL when you open the folder in Drive:
 #   https://drive.google.com/drive/folders/FOLDER_ID_HERE
+# @required
 DRIVE_FOLDER_ID="YOUR_DRIVE_FOLDER_ID"
 
 # --- Paths (defaults shown; uncomment to override) --------------------------

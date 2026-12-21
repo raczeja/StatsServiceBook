@@ -93,22 +93,27 @@ def pval:
 # pull @secret/@public/@type tags out of a comment text (text unchanged when none)
 def itags:
   . as $t
-  | if ($t|contains("@")|not) then {secret:null, type:null, text:$t} else
+  | if ($t|contains("@")|not) then {secret:null, type:null, when:null, required:null, text:$t} else
       ($t|split(" ")) as $tk
-      | (reduce range(0; $tk|length) as $i ({keep:[], secret:null, type:null, skip:false, found:false};
+      | (reduce range(0; $tk|length) as $i ({keep:[], secret:null, type:null, when:null, required:null, skip:false, found:false};
           if .skip then .skip = false
           elif $tk[$i] == "@secret" then .secret = true | .found = true
           elif $tk[$i] == "@public" then .secret = false | .found = true
+          elif $tk[$i] == "@required" then .required = true | .found = true
           elif $tk[$i] == "@type:" then .type = ($tk[$i+1] // "") | .skip = true | .found = true
           elif ($tk[$i]|startswith("@type:")) then .type = ($tk[$i]|ltrimstr("@type:")) | .found = true
+          elif $tk[$i] == "@when:" then .when = ($tk[$i+1] // "") | .skip = true | .found = true
+          elif ($tk[$i]|startswith("@when:")) then .when = ($tk[$i]|ltrimstr("@when:")) | .found = true
           else .keep += [$tk[$i]] end))
-      | if .found then {secret:.secret, type:.type, text:(.keep|map(select(. != ""))|join(" "))}
-        else {secret:null, type:null, text:$t} end
+      | if .found then {secret:.secret, type:.type, when:.when, required:.required, text:(.keep|map(select(. != ""))|join(" "))}
+        else {secret:null, type:null, when:null, required:null, text:$t} end
     end;
+# "KEY=value" -> {key, value}: the variable (of the same file) that switches this one on
+def pwhen: if . == null or . == "" then null else split("=") | {key:.[0], value:(.[1:]|join("="))} end;
 def ptype:
   if . == null then {type:"text"}
   elif startswith("select(") and endswith(")") then {type:"select", options:(.[7:-1]|split("|"))}
-  elif IN("text","number","bool","date","path") then {type:.}
+  elif IN("text","number","bool","date","path","digits","hex40","cookie","ids","emails","url") then {type:.}
   else {type:"text"} end;
 def addsec: . as $s | if ($s.secs|index($s.sec)) == null then .secs += [$s.sec] else . end;
 def flushnote:
@@ -128,17 +133,21 @@ def tmpl:
         | (if ($pv.rest|lstripsp|startswith("#")) then ($pv.rest|lstripsp|.[1:]|ltrimstr(" ")|itags) else {secret:null,type:null,text:""} end) as $it
         | (if $it.secret != null then $it.secret elif (.tg|has("secret")) then .tg.secret else null end) as $sec
         | ($it.type // .tg.type) as $ty
+        | (($it.when // .tg.when)|pwhen) as $wh
+        | ($it.required // .tg.required // false) as $rq
         | addsec
         | .vars += [ ({key:$vp.k, section:.sec,
                        desc:((.cm + (if $it.text != "" then [$it.text] else [] end))|join("\n")|trimnl),
-                       secret:$sec, template:$pv.value, templateActive:($vp.h=="")} + ($ty|ptype)) ]
+                       secret:$sec, required:$rq, when:$wh, template:$pv.value, templateActive:($vp.h=="")} + ($ty|ptype)) ]
         | .started=true | .used=true | .prev="var"
       elif ($l|startswith("#")) then
         ($l|.[1:]|ltrimstr(" ")) as $t | ($t|itags) as $it
         | (if .prev=="var" then (.cm=[] | .tg={} | .used=false) else . end)
-        | if ($it.text=="" and ($it.secret != null or $it.type != null)) then
+        | if ($it.text=="" and ($it.secret != null or $it.type != null or $it.when != null or $it.required != null)) then
             (if $it.secret != null then .tg.secret=$it.secret else . end)
             | (if $it.type != null then .tg.type=$it.type else . end)
+            | (if $it.when != null then .tg.when=$it.when else . end)
+            | (if $it.required != null then .tg.required=$it.required else . end)
           else .cm += [$t] end
         | .prev="cmt"
       else .prev="other" end)
@@ -180,7 +189,7 @@ try (
    pending: ($pf|split("\n")|map(select(. != "") | (split("=")[0]) as $k | select($trkd|has($k))
               | {key:$k, from:(split("=")[1:]|join("=")),
                  to:(($lv[$k] // "") | if . == "" then $trkd[$k] else . end)})),
-   vars: (($vars+$extra)|map(del(.differs) | if .secret then .template = "" else . end))}
+   vars: (($vars+$extra)|map(. + {placeholder: (.active and (.differs|not))} | del(.differs) | if .secret then .template = "" else . end))}
 ) catch {id:$id, label:$label, conf:$path, exists:$exists, template:$hastpl, configured:false,
          sections:[], notes:[], pending:[], vars:[], error:("jq runtime error: " + (. | tostring))}
 '
@@ -215,10 +224,21 @@ JQ_PEND='
 JQ_EDIT='
 def isnum: ltrimstr("-") | split(".") | (length == 1 or length == 2) and all(.[]; digits);
 def isdate: length == 10 and (.[4:5] == "-") and (.[7:8] == "-") and (.[0:4]|digits) and (.[5:7]|digits) and (.[8:10]|digits);
+def ishex: length > 0 and (explode | all(.[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 102) or (. >= 65 and . <= 70)));
+def hasws: explode | any(.[]; . == 32 or . == 9);
+def trimsp: lstripsp | rstripc(" ");
+def isemail: split("@") as $p | ($p|length) == 2 and ($p[0]|length) > 0 and ($p[1]|contains(".")) and ($p[1]|startswith(".")|not) and ($p[1]|endswith(".")|not) and (hasws|not);
 def verr($v; $d):
   if ($v|explode|any(.[]; . < 32 or . == 127)) then "control characters are not allowed"
   elif ($v|length) > 2048 then "value is too long"
   elif $v == "" then null
+  elif $d.type == "digits" and ($v|digits|not) then "must contain digits only"
+  elif $d.type == "hex40" and (($v|length) != 40 or ($v|ishex|not)) then "must be 40 hexadecimal characters (0-9, a-f)"
+  elif $d.type == "cookie" and (($v|hasws) or ($v|contains(";")) or ($v|contains("=") and ($v|startswith("_strava4_session")))) then "paste only the cookie VALUE (no spaces, no \";\", no \"_strava4_session=\" prefix)"
+  elif $d.type == "cookie" and ($v|length) < 20 then "too short to be a session cookie"
+  elif $d.type == "ids" and (($v|split(",")|map(trimsp)|all(.[]; digits))|not) then "must be numeric IDs separated by commas, e.g. 123456,789012"
+  elif $d.type == "emails" and (($v|split(",")|map(trimsp)|all(.[]; isemail))|not) then "must be e-mail addresses separated by commas"
+  elif $d.type == "url" and ((($v|startswith("http://")) or ($v|startswith("https://")) or ($v|startswith("smtp://")) or ($v|startswith("smtps://")))|not) then "must start with http(s):// or smtp(s)://"
   elif $d.type == "number" and ($v|isnum|not) then "must be a number"
   elif $d.type == "bool" and (($v == "0" or $v == "1")|not) then "must be 0 or 1"
   elif $d.type == "date" and ($v|isdate|not) then "must be YYYY-MM-DD"
@@ -444,7 +464,11 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
 .apply-btn{margin:.4rem 0;padding:.35rem .8rem;background:var(--accent);color:#fff;border:none;border-radius:.3rem;font-weight:600;cursor:pointer}.apply-btn:disabled{opacity:.5;cursor:not-allowed}
 .applylog{background:var(--bg);border:1px solid var(--border);padding:.4rem;font-family:monospace;font-size:.75rem;max-height:14rem;overflow:auto}
 .defnote{margin-top:.3rem;font-size:.78rem;color:var(--text);opacity:.8;font-style:italic}
-.row.hidden,.src.hidden,.sec.hidden{display:none}
+.row.hidden,.src.hidden,.sec.hidden,.row.na,.sec.na{display:none}
+.badge.req{background:var(--warn-bg);color:var(--warn)}
+.row.missing{border-left:3px solid var(--warn);padding-left:.5rem}.row.bad{border-left:3px solid var(--bad);padding-left:.5rem}
+.errmsg{margin-top:.3rem;font-size:.78rem;color:var(--bad);font-weight:600}.errmsg:empty{display:none}
+.alert.ok{background:var(--good-bg);color:var(--good)}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:.6rem 1rem;display:flex;gap:1rem;align-items:center;justify-content:center}
 #bar span{font-size:.88rem}#bar .ok{color:var(--good)}#bar .err{color:var(--bad)}
 #discard-btn{background:none;border:1px solid var(--border);color:var(--text);padding:.35rem .8rem;border-radius:.3rem;cursor:pointer}
@@ -547,6 +571,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
     var head=el('div');head.appendChild(el('span','key',v.key));
     head.appendChild(el('span','badge'+(v.active?' on':''),v.active?'set':'not set'));
     if(v.secret)head.appendChild(el('span','badge sec','🔒 secret'));
+    st.reqBadge=el('span','badge req','required');st.reqBadge.title='This setting is needed for the data source you selected.';st.reqBadge.style.display='none';head.appendChild(st.reqBadge);
     var ctl=el('div','ctl'),inp;
     if(v.type==='select'||v.type==='bool'){
       inp=document.createElement('select');
@@ -566,7 +591,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
       else{inp.value=v.active&&v.value!=null?v.value:'';inp.placeholder=hint(v);}
     }
     inp.id='f-'+f.id+'-'+v.key;inp.dataset.key=v.key;inp.setAttribute('aria-label',v.key);st.input=inp;
-    inp.addEventListener('input',update);inp.addEventListener('change',update);ctl.appendChild(inp);
+    inp.addEventListener('input',update);
+    inp.addEventListener('change',function(){if(TRIM[v.type])inp.value=inp.value.trim();update();});ctl.appendChild(inp);
     if(v.secret&&v.active){
       var rb=el('button','reveal-btn','👁');rb.type='button';rb.title='Show the current value of this secret. It is fetched from the router only when you press this; nothing changes until you edit it and save.';rb.setAttribute('aria-label','Show current value');
       rb.addEventListener('click',function(){
@@ -590,6 +616,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
         :'⚠ Changing this does not move the existing file or folder — copy it yourself, or the script starts with an empty one.');
       pw.title='Paths are only read by the scripts; nothing is moved automatically.';dn.appendChild(pw);
     }
+    st.err=el('div','errmsg');dn.appendChild(st.err);
     row.appendChild(head);row.appendChild(ctl);row.appendChild(dn);
     st.change=function(){ // -> null | {set:val} | {unset:true}
       var cur=inp.value;
@@ -652,6 +679,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
       s.appendChild(el('div','path',f.conf));
       if(f.error)s.appendChild(el('div','alert bad',f.error));
       if(f.pending&&f.pending.length)s.appendChild(applyBox(f));
+      f.reqbox=el('div','alert');f.reqbox.style.display='none';s.appendChild(f.reqbox);
       if(!f.exists)s.appendChild(el('div','alert','This config file does not exist yet — saving will create it.'));
       if(!f.template)s.appendChild(el('div','alert','Config template not found on the router (config*.example), so only variables already in the file are listed. Re-run install.sh to restore it.'));
       f.sections.forEach(function(name){
@@ -685,6 +713,72 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
   }
   $('q').addEventListener('input',applyVisibility);
 
+  // ---- validation + conditional options -------------------------------------------------
+  // Mirrors the server-side checks in the config-edit CGI (which re-validates every save).
+  var TRIM={number:1,date:1,digits:1,hex40:1,cookie:1,ids:1,emails:1,url:1};
+  function checkVal(type,s){
+    if(s==='')return null;
+    if(/[\u0000-\u001f\u007f]/.test(s))return 'control characters are not allowed';
+    if(s.length>2048)return 'value is too long';
+    switch(type){
+      case 'number':return /^-?[0-9]+(\.[0-9]+)?$/.test(s)?null:'must be a number';
+      case 'date':return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s)?null:'must be YYYY-MM-DD';
+      case 'path':return (s.charAt(0)!=='/'||s.length<2||s.indexOf('..')>=0)?'must be an absolute path (starting with /, no ..)':null;
+      case 'digits':return /^[0-9]+$/.test(s)?null:'must contain digits only';
+      case 'hex40':return /^[0-9a-fA-F]{40}$/.test(s)?null:'must be 40 hexadecimal characters (0-9, a-f) — you have '+s.length+' characters';
+      case 'cookie':
+        if(/[\s;]/.test(s)||s.indexOf('_strava4_session=')===0)return 'paste only the cookie VALUE (no spaces, no ";", no "_strava4_session=" prefix)';
+        return s.length<20?'too short to be a session cookie':null;
+      case 'ids':return s.split(',').every(function(x){return /^[0-9]+$/.test(x.trim());})?null:'must be numeric IDs separated by commas, e.g. 123456,789012';
+      case 'emails':return s.split(',').every(function(x){return /^[^@\s,]+@[^@\s,.][^@\s,]*\.[^@\s,.]+$/.test(x.trim());})?null:'must be e-mail addresses separated by commas';
+      case 'url':return /^(https?|smtps?):\/\//.test(s)?null:'must start with http(s):// or smtp(s)://';
+    }
+    return null;
+  }
+  function ctlVal(f,w){
+    var c=null;rows.forEach(function(r){if(r.f===f&&r.v.key===w.key)c=r;});
+    if(!c)return null;
+    var x=c.unset?'':c.input.value;
+    if(x==='')x=(c.v.codeDefault&&!c.v.codeDefault.dynamic&&c.v.codeDefault.value!=='')?c.v.codeDefault.value:c.v.template;
+    return x;
+  }
+  function applicable(st){var w=st.v.when;if(!w)return true;var x=ctlVal(st.f,w);return x==null||x===w.value;}
+  function isMissing(st){
+    var v=st.v,cur=st.input.value;
+    if(st.unset)return true;
+    if(v.secret){
+      if(st.revealed!=null)return cur===''||(v.placeholder&&cur===st.revealed);
+      return cur===''?!(v.active&&!v.placeholder):false;
+    }
+    return cur===''||(v.placeholder&&cur===v.value);
+  }
+  function refresh(){
+    var miss={},hid={};
+    rows.forEach(function(st){
+      var app=applicable(st),c=st.change(),err=null;
+      st.row.classList.toggle('na',!app);
+      if(app&&c&&c.set!=null)err=checkVal(st.v.type,c.set);
+      st.errMsg=err;st.err.textContent=err||'';st.row.classList.toggle('bad',!!err);
+      var m=app&&st.v.required&&isMissing(st);
+      st.row.classList.toggle('missing',!!m);
+      st.reqBadge.style.display=(app&&st.v.required)?'':'none';
+      if(m)(miss[st.f.id]=miss[st.f.id]||[]).push(st.v.key);
+      if(!app)hid[st.f.id]=(hid[st.f.id]||0)+1;
+    });
+    [].forEach.call(document.querySelectorAll('.sec'),function(sec){
+      var rs=sec.querySelectorAll('.row');
+      sec.classList.toggle('na',rs.length>0&&sec.querySelectorAll('.row.na').length===rs.length);
+    });
+    data.files.forEach(function(f){
+      var b=f.reqbox;if(!b)return;
+      var has=rows.some(function(r){return r.f===f&&r.v.required&&applicable(r);});
+      if(!has){b.style.display='none';return;}
+      b.style.display='';
+      if(miss[f.id]){b.className='alert';b.textContent='Still needed before this source can sync: '+miss[f.id].join(', ')+'.'+(hid[f.id]?' ('+hid[f.id]+' option'+(hid[f.id]>1?'s':'')+' for the other source mode hidden.)':'');}
+      else{b.className='alert ok';b.textContent='All required settings are filled in'+(hid[f.id]?' ('+hid[f.id]+' option'+(hid[f.id]>1?'s':'')+' for the other source mode hidden).':'.');}
+    });
+  }
+
   function pending(){
     var by={},n=0;
     rows.forEach(function(r){
@@ -695,7 +789,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
     return {by:by,n:n};
   }
   function update(){
-    var p=pending();$('dirty').textContent=p.n?p.n+' unsaved change'+(p.n>1?'s':''):'No changes';
+    refresh();var p=pending();$('dirty').textContent=p.n?p.n+' unsaved change'+(p.n>1?'s':''):'No changes';
     $('save-btn').disabled=!p.n;$('discard-btn').style.visibility=p.n?'visible':'hidden';
   }
   function setMsg(t,c){var m=$('msg');m.textContent=t;m.className=c||'';}
@@ -703,6 +797,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
   $('discard-btn').addEventListener('click',function(){load();});
   $('save-btn').addEventListener('click',function(){
     var p=pending(),ids=Object.keys(p.by);if(!ids.length)return;
+    var badRow=rows.filter(function(r){return r.errMsg&&r.change();})[0];
+    if(badRow){setMsg('Not saved — '+badRow.v.key+': '+badRow.errMsg,'err');badRow.input.focus();return;}
     $('save-btn').disabled=true;setMsg('Saving…','');pbStart();
     var chain=Promise.resolve(),total=0;
     ids.forEach(function(id){

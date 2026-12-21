@@ -19,13 +19,14 @@
 # The account must be a member of the club(s) below. Sessions last ~30 days.
 # When the script reports "cookie has expired", paste a fresh value here and the
 # next run will re-verify automatically.
-# @secret
+# @secret @required @type: cookie
 STRAVA_SESSION_COOKIE="sm7ds67uj17reet9k7k54l0q83gl3oua"
 
 # One or more numeric club IDs, comma-separated. Taken from the club URL:
 # https://www.strava.com/clubs/<id>  — the number at the end is the club id.
 # To follow multiple clubs put them all here: STRAVA_CLUB_IDS="123456,789012"
 # The old single-value STRAVA_CLUB_ID is still accepted for backward compatibility.
+# @required @type: ids
 STRAVA_CLUB_IDS="123456,123457"
 
 # --- Optional ---------------------------------------------------------------
@@ -168,6 +169,7 @@ STRAVA_KEEP_SNAPSHOTS="90"
 #              If omitted, the address is derived from STRAVA_EMAIL_USER automatically.
 
 # SMTP server URL (curl syntax). For Gmail on port 465 (implicit TLS):
+# @type: url
 #STRAVA_EMAIL_SMTP="smtps://smtp.gmail.com:465"
 
 # SMTP credentials: "address@gmail.com:app-password" (no spaces).
@@ -180,19 +182,23 @@ STRAVA_KEEP_SNAPSHOTS="90"
 
 # Monthly leaderboard recipients — comma-separated, no spaces.
 # Each address receives a separate email.
+# @type: emails
 #STRAVA_EMAIL_TO="alice@example.com,bob@example.com"
 
 # Weekly leaderboard recipients — comma-separated, no spaces.
 # Sent every Monday with the current month's running leaderboard.
 # Each address receives a separate email.
+# @type: emails
 #STRAVA_EMAIL_WEEKLY_TO="alice@example.com,bob@example.com"
 
 # Yearly year-in-review recipients — comma-separated, no spaces.
 # Sent on 1 January with club totals, top-5 athletes, and single-activity highlights.
 # Falls back to STRAVA_EMAIL_TO when not set.
+# @type: emails
 #STRAVA_EMAIL_YEARLY_TO="alice@example.com,bob@example.com"
 
 # Cron error alert recipients — comma-separated, no spaces.
 # Receives an alert with the exit code and last 50 lines of output when any
 # nightly cron script fails.
+# @type: emails
 #STRAVA_EMAIL_ALERTS_TO="admin@example.com"

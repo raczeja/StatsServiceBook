@@ -229,6 +229,49 @@ test.describe("settings-page", () => {
     await expect(page.locator("#state")).toContainText("No settings match");
   });
 
+
+  test("source-mode-switches-required-options", async ({ page }) => {
+    await page.goto(URLS.settings, { waitUntil: "networkidle" });
+    const id = field(page, "my", "STRAVA_CLIENT_ID");
+    const cookie = field(page, "my", "STRAVA_SESSION_COOKIE");
+    const src = field(page, "my", "STRAVA_MY_SOURCE");
+    const rowOf = (k) => page.locator('.src[data-src="my"] .row', { has: page.locator(`#f-my-${k}`) });
+    // default source = api: API credentials shown + marked required, cookie hidden
+    await expect(id).toBeVisible();
+    await expect(rowOf("STRAVA_CLIENT_ID").locator(".badge.req")).toBeVisible();
+    await expect(cookie).toBeHidden();
+    // switch to scrape: cookie appears (required), API credentials disappear
+    await src.selectOption("scrape");
+    await expect(cookie).toBeVisible();
+    await expect(rowOf("STRAVA_SESSION_COOKIE").locator(".badge.req")).toBeVisible();
+    await expect(id).toBeHidden();
+    await expect(page.locator('.src[data-src="my"] .alert').filter({ hasText: "Still needed" })).toContainText("STRAVA_SESSION_COOKIE");
+    // back to api
+    await src.selectOption("api");
+    await expect(id).toBeVisible();
+    await expect(cookie).toBeHidden();
+  });
+
+  test("live-validation-flags-bad-values-and-blocks-save", async ({ page }) => {
+    await page.goto(URLS.settings, { waitUntil: "networkidle" });
+    const src = field(page, "my", "STRAVA_MY_SOURCE");
+    const cookie = field(page, "my", "STRAVA_SESSION_COOKIE");
+    const rowOf = (k) => page.locator('.src[data-src="my"] .row', { has: page.locator(`#f-my-${k}`) });
+    await src.selectOption("scrape");
+    await cookie.fill("_strava4_session=abcdefghijklmnopqrstuvwxyz");
+    await expect(rowOf("STRAVA_SESSION_COOKIE").locator(".errmsg")).toContainText("paste only the cookie VALUE");
+    await page.locator("#save-btn").click();
+    await expect(page.locator("#msg")).toContainText("Not saved");
+    await expect(page.locator("#msg")).toContainText("STRAVA_SESSION_COOKIE");
+    // fixing the value clears the error
+    await cookie.fill("sm7ds67uj17reet9k7k54l0q83gl3oua");
+    await expect(rowOf("STRAVA_SESSION_COOKIE").locator(".errmsg")).toHaveText("");
+    // numeric id: letters rejected
+    await src.selectOption("api");
+    await field(page, "my", "STRAVA_CLIENT_ID").fill("12ab");
+    await expect(rowOf("STRAVA_CLIENT_ID").locator(".errmsg")).toContainText("digits only");
+    await page.locator("#discard-btn").click();
+  });
   test("dashboard-links-to-settings", async ({ page }) => {
     await page.goto(URLS.dash, { waitUntil: "networkidle" });
     expect(await page.getAttribute('.nav a[href="settings.html"]', "href")).toBe("settings.html");

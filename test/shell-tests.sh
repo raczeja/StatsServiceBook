@@ -4429,6 +4429,37 @@ assert_eq "$S" "post-roundtrip-via-get" "$(_ce_var my STRAVA_MY_SOURCE | jq -r '
 _r="$(_ce_post '{"file":"my","set":{},"unset":["STRAVA_MY_SOURCE"]}')"
 assert_eq "$S" "unset-comments-line-out" "$(grep -c '^#STRAVA_MY_SOURCE="scrape"$' "$_ce/my.conf")" "1"
 assert_eq "$S" "unset-makes-key-inactive" "$(_ce_var my STRAVA_MY_SOURCE | jq -r .active)" "false"
+
+# @required / @when tags (mandatory-per-source options) and the stricter value types
+assert_eq "$S" "required-when-digits-tag" "$(_ce_var my STRAVA_CLIENT_ID | jq -r '[.required,.type,.when.key,.when.value]|join(" ")')" "true digits STRAVA_MY_SOURCE api"
+assert_eq "$S" "required-secret-hex40-tag" "$(_ce_var my STRAVA_CLIENT_SECRET | jq -r '[.required,.type,.secret,.when.value]|join(" ")')" "true hex40 true api"
+assert_eq "$S" "cookie-required-only-for-scrape" "$(_ce_var my STRAVA_SESSION_COOKIE | jq -r '[.required,.type,.when.value]|join(" ")')" "true cookie scrape"
+assert_eq "$S" "leaderboard-cookie-always-required" "$(_ce_var leaderboard STRAVA_SESSION_COOKIE | jq -r '[.required,.when]|map(tostring)|join(" ")')" "true null"
+assert_eq "$S" "optional-var-not-required" "$(_ce_var my STRAVA_MY_MAX_PAGES | jq -r '[.required,.when]|map(tostring)|join(" ")')" "false null"
+assert_eq "$S" "untouched-template-value-flagged-placeholder" "$(_ce_var my STRAVA_CLIENT_ID | jq -r .placeholder)" "true"
+assert_eq "$S" "new-tags-stripped-from-description" "$(_ce_get | jq -r '[.files[].vars[].desc|select(contains("@required") or contains("@when"))]|length')" "0"
+cp "$_ce/my.conf" "$_ce/my.conf.keep"
+_ce_chk() { # <key> <value> -> "ok" | the error text
+    _ce_post "$(jq -nc --arg k "$1" --arg v "$2" '{file:"my",set:{($k):$v},unset:[]}')" | jq -r 'if .ok then "ok" else .error end'
+}
+assert_eq "$S" "digits-rejects-letters"   "$(_ce_chk STRAVA_CLIENT_ID 12ab)" "STRAVA_CLIENT_ID: must contain digits only"
+assert_eq "$S" "digits-accepts-number"    "$(_ce_chk STRAVA_CLIENT_ID 123456)" "ok"
+assert_eq "$S" "hex40-rejects-short"      "$(_ce_chk STRAVA_CLIENT_SECRET abc123)" "STRAVA_CLIENT_SECRET: must be 40 hexadecimal characters (0-9, a-f)"
+assert_eq "$S" "hex40-rejects-non-hex"    "$(_ce_chk STRAVA_CLIENT_SECRET zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz)" "STRAVA_CLIENT_SECRET: must be 40 hexadecimal characters (0-9, a-f)"
+assert_eq "$S" "hex40-accepts-40-hex"     "$(_ce_chk STRAVA_CLIENT_SECRET 0123456789abcdef0123456789ABCDEF01234567)" "ok"
+assert_eq "$S" "cookie-rejects-name-prefix" "$(_ce_chk STRAVA_SESSION_COOKIE '_strava4_session=abcdefghijklmnopqrstuvwxyz' | cut -c1-50)" "STRAVA_SESSION_COOKIE: paste only the cookie VALUE"
+assert_eq "$S" "cookie-rejects-spaces"    "$(_ce_chk STRAVA_SESSION_COOKIE 'abcdefghij klmnopqrstuvwxyz' | cut -c1-50)" "STRAVA_SESSION_COOKIE: paste only the cookie VALUE"
+assert_eq "$S" "cookie-rejects-too-short" "$(_ce_chk STRAVA_SESSION_COOKIE abc)" "STRAVA_SESSION_COOKIE: too short to be a session cookie"
+assert_eq "$S" "cookie-accepts-value"     "$(_ce_chk STRAVA_SESSION_COOKIE sm7ds67uj17reet9k7k54l0q83gl3oua)" "ok"
+assert_eq "$S" "emails-rejects-garbage"   "$(_ce_chk STRAVA_MY_BIKE_EMAIL 'not-an-email')" "STRAVA_MY_BIKE_EMAIL: must be e-mail addresses separated by commas"
+assert_eq "$S" "emails-accepts-list"      "$(_ce_chk STRAVA_MY_BIKE_EMAIL 'a@example.com, b@example.org')" "ok"
+assert_eq "$S" "url-rejects-bare-host"    "$(_ce_chk STRAVA_EMAIL_SMTP 'smtp.gmail.com:465')" "STRAVA_EMAIL_SMTP: must start with http(s):// or smtp(s)://"
+assert_eq "$S" "url-accepts-smtps"        "$(_ce_chk STRAVA_EMAIL_SMTP 'smtps://smtp.gmail.com:465')" "ok"
+_ce_lb_ids="$(_ce_post '{"file":"leaderboard","set":{"STRAVA_CLUB_IDS":"12,ab"},"unset":[]}' | jq -r .error)"
+assert_eq "$S" "ids-rejects-non-numeric"  "$_ce_lb_ids" "STRAVA_CLUB_IDS: must be numeric IDs separated by commas, e.g. 123456,789012"
+assert_eq "$S" "ids-accepts-list"         "$(_ce_post '{"file":"leaderboard","set":{"STRAVA_CLUB_IDS":"12, 34"},"unset":[]}' | jq -r .ok)" "true"
+cp "$_ce/my.conf.keep" "$_ce/my.conf"
+cp "$_ce/tpl/config.example" "$_ce/lb.conf"
 _r="$(_ce_post '{"file":"my","set":{"STRAVA_MY_MAX_PAGES":"33"},"unset":[]}')"
 assert_eq "$S" "noop-post-reports-zero-changes" "$(printf '%s' "$_r" | jq -r .changed)" "0"
 
@@ -4440,19 +4471,19 @@ assert_eq "$S" "post-appends-key-missing-from-conf" "$(tail -n 1 "$_ce/my.conf")
 
 # secrets are editable, and shell metacharacters stay literal
 _evil='a"b$(touch '"$_ce"'/pwned)`id`\x'
-_body="$(jq -nc --arg v "$_evil" '{file:"my",set:{STRAVA_SESSION_COOKIE:$v},unset:[]}')"
+_body="$(jq -nc --arg v "$_evil" '{file:"my",set:{STRAVA_EMAIL_USER:$v},unset:[]}')"
 _r="$(_ce_post "$_body")"
 assert_eq "$S" "secret-edit-ok" "$(printf '%s' "$_r" | jq -r .ok)" "true"
 assert_eq "$S" "metacharacters-not-executed" "$([ -e "$_ce/pwned" ] && echo EXECUTED || echo literal)" "literal"
-assert_eq "$S" "metacharacters-roundtrip-exact" "$(_ce_get 'reveal=STRAVA_SESSION_COOKIE&file=my' | jq -r .value)" "$_evil"
-assert_eq "$S" "sourcing-conf-yields-exact-value" "$( . "$_ce/my.conf"; [ "$STRAVA_SESSION_COOKIE" = "$_evil" ] && echo same)" "same"
+assert_eq "$S" "metacharacters-roundtrip-exact" "$(_ce_get 'reveal=STRAVA_EMAIL_USER&file=my' | jq -r .value)" "$_evil"
+assert_eq "$S" "sourcing-conf-yields-exact-value" "$( . "$_ce/my.conf"; [ "$STRAVA_EMAIL_USER" = "$_evil" ] && echo same)" "same"
 
 # credential edits drop the cached session/token derived from the old one
 touch "$_ce/state/strava_csrf.txt" "$_ce/state/strava_session_age.txt" "$_ce/state/token.json"
-_ce_post '{"file":"my","set":{"STRAVA_SESSION_COOKIE":"fresh"},"unset":[]}' >/dev/null
+_ce_post '{"file":"my","set":{"STRAVA_SESSION_COOKIE":"freshfreshfreshfreshfresh"},"unset":[]}' >/dev/null
 assert_eq "$S" "cookie-edit-clears-csrf-cache" "$([ -e "$_ce/state/strava_csrf.txt" ] || [ -e "$_ce/state/strava_session_age.txt" ] && echo stale || echo cleared)" "cleared"
 assert_eq "$S" "cookie-edit-keeps-token-cache" "$([ -e "$_ce/state/token.json" ] && echo kept)" "kept"
-_ce_post '{"file":"my","set":{"STRAVA_REFRESH_TOKEN":"new"},"unset":[]}' >/dev/null
+_ce_post '{"file":"my","set":{"STRAVA_REFRESH_TOKEN":"0123456789abcdef0123456789abcdef01234567"},"unset":[]}' >/dev/null
 assert_eq "$S" "refresh-token-edit-clears-token-cache" "$([ -e "$_ce/state/token.json" ] && echo stale || echo cleared)" "cleared"
 
 # validation + guards (nothing may be written on rejection)

@@ -15,13 +15,15 @@
 
 # --- Required for STRAVA_MY_SOURCE=api (Strava API application) -------------
 # Same app credentials as the leaderboard (same client ID/secret/token).
+# @required @when: STRAVA_MY_SOURCE=api @type: digits
 STRAVA_CLIENT_ID="12345"
-STRAVA_CLIENT_SECRET="0000000000000000000000000000000000000000"  # @secret
+# @required @when: STRAVA_MY_SOURCE=api @type: hex40 @secret
+STRAVA_CLIENT_SECRET="0000000000000000000000000000000000000000"
 
 # A long-lived refresh token for *your own* Strava account, authorized with
 # the `activity:read` scope. `activity:read_all` is needed to include private
 # activities. See README.md "One-time authorization" for how to obtain this.
-# @secret
+# @secret @required @when: STRAVA_MY_SOURCE=api @type: hex40
 STRAVA_REFRESH_TOKEN="0000000000000000000000000000000000000000"
 
 # --- Required for STRAVA_MY_SOURCE=scrape (session cookie) ------------------
@@ -30,7 +32,7 @@ STRAVA_REFRESH_TOKEN="0000000000000000000000000000000000000000"
 # This cookie is valid for ~30 days. The script fetches a CSRF token
 # automatically from /dashboard on first use (cached 25 days).
 # The cookie is NOT needed when STRAVA_MY_SOURCE=api (the default).
-# @secret
+# @secret @required @when: STRAVA_MY_SOURCE=scrape @type: cookie
 #STRAVA_SESSION_COOKIE="paste_cookie_value_here"
 
 # --- Optional ---------------------------------------------------------------
@@ -134,6 +136,7 @@ STRAVA_MY_DEFAULT_BIKE_NAME="My Bike"
 #      following is detected: Strava layout change (detail parse failed), session
 #      cookie expiry mid-backfill, or activity list normalization failure.
 # Requires STRAVA_EMAIL_SMTP and STRAVA_EMAIL_USER below.
+# @type: emails
 #STRAVA_MY_BIKE_EMAIL="you@example.com"
 
 # SMTP credentials for bike-service email alerts.
@@ -143,7 +146,7 @@ STRAVA_MY_DEFAULT_BIKE_NAME="My Bike"
 #         STRAVA_EMAIL_USER="user@gmail.com:app_password"  (user:pass combined)
 # Optional sender display name / address override (defaults to STRAVA_EMAIL_USER):
 #         STRAVA_EMAIL_FROM="StatsServiceBook <user@gmail.com>"
-#STRAVA_EMAIL_SMTP="smtps://smtp.gmail.com:465"
+#STRAVA_EMAIL_SMTP="smtps://smtp.gmail.com:465"  # @type: url
 #STRAVA_EMAIL_USER="user@gmail.com:app_password"  # @secret
 #STRAVA_EMAIL_FROM=""
 

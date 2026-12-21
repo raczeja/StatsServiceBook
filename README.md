@@ -243,39 +243,21 @@ For full install options, path variables, and post-install verification see [Ins
 
 ## Docker Hub
 
-The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Raspberry Pi). No config file to create — once the container is running you open its built-in **Settings page** in your browser (`http://localhost/strava/me/settings.html`, or `http://localhost:8080/strava/me/settings.html` with the Podman example) and enter your credentials there:
+The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Raspberry Pi). There is no config file to create: you start the container, then type your credentials into a web page.
+
+**Step 1 — Start it** (one command):
 
 ```sh
-# 1. Start (Docker):
-docker run -d --name statsservicebook \
-  -p 80:80 \
-  -v statsservicebook_data:/data \
-  -e TZ=Europe/Warsaw \
-  -e RUN_ON_START=1 \
-  jraczek/statsservicebook:latest
-
-# ...or Podman (same flags; use a high port when rootless):
-podman run -d --name statsservicebook \
-  -p 8080:80 \
-  -v statsservicebook_data:/data \
-  -e TZ=Europe/Warsaw \
-  -e RUN_ON_START=1 \
-  docker.io/jraczek/statsservicebook:latest
-
-# ...or compose (docker compose / podman compose, uses the repo's docker-compose.yml):
-docker compose up -d
-
-# 2. In your browser open the Settings page: http://localhost/strava/me/settings.html
-#    (http://localhost:8080/strava/me/settings.html with the Podman example; on another
-#    machine use its IP/hostname instead of localhost). Fill in your source (Strava API / scrape cookie / HealthSync), optional clubs, e-mail; save.
-#    Settings live in the /data volume and survive restarts and image upgrades.
-
-# 3. Run the first sync now (otherwise it runs nightly, and at start with RUN_ON_START=1):
-docker exec statsservicebook ssb-run my            # also: leaderboard | healthsync
-# 4. Open http://localhost/strava/me/
+docker run -d --name statsservicebook -p 80:80 -v statsservicebook_data:/data -e TZ=Europe/Warsaw -e RUN_ON_START=1 jraczek/statsservicebook:latest
 ```
 
-`ssb-run` skips a source whose credentials are still empty, so unused sources are harmless. Advanced: you can still bind-mount a ready-made config at `/etc/strava-my-activities.conf` (etc.); a mounted file replaces the volume copy at every start, so don't mount one if you want to edit on the Settings page. Leave the folder options (`*_WEB_DIR`, `*_STATE_DIR`) at their `/data` defaults — **Apply paths** is for the router.
+Prefer compose? `docker compose up -d` does the same. Podman (rootless): use `-p 8080:80` and the image `docker.io/jraczek/statsservicebook:latest`.
+
+**Step 2 — Enter your credentials.** Open <http://localhost/strava/me/settings.html> (with Podman: `http://localhost:8080/...`; on another machine use its IP instead of `localhost`). Fill in the one data source you use (Strava API, Strava scrape cookie, or HealthSync), then click save. Settings are kept in the `/data` volume, so they survive restarts and upgrades. Leave the folder options as they are.
+
+**Step 3 — Sync and view.** Open <http://localhost/strava/me/data-quality.html> and click **Sync all** (or **Sync now** next to one source) to load your data. Otherwise it happens nightly. Then open <http://localhost/strava/me/>. (Terminal alternative: `docker exec statsservicebook ssb-run my`.)
+
+Sources you don't fill in are simply skipped. That's all you need — no config file to create or mount.
 
 Supported architectures: `amd64`, `arm64`, `arm/v7` (Raspberry Pi).
 Full setup, config options, and docker-compose reference: [Docker](https://github.com/raczeja/StatsServiceBook/wiki/Docker).
