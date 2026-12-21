@@ -153,7 +153,7 @@ Feature guides: [Features](https://github.com/raczeja/StatsServiceBook/wiki/Feat
 
 | Monthly club top 3 (podium standings + year in review) |
 | :---: |
-| ![Monthly club top 3](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/monthly-top3.png) |
+| <img src="https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/monthly-top3.png" alt="Monthly club top 3" width="450"> |
 
 |                                             Personal stats                                              |                                              Activity detail (map + splits)                                              |                                                Bike service tracker                                                |
 | :-----------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------: |
@@ -243,7 +243,7 @@ For full install options, path variables, and post-install verification see [Ins
 
 ## Docker Hub
 
-The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Raspberry Pi). No config file to create — everything is set on the Settings page:
+The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Raspberry Pi). No config file to create — once the container is running you open its built-in **Settings page** in your browser (`http://localhost/strava/me/settings.html`, or `http://localhost:8080/strava/me/settings.html` with the Podman example) and enter your credentials there:
 
 ```sh
 # 1. Start (Docker):
@@ -265,8 +265,9 @@ podman run -d --name statsservicebook \
 # ...or compose (docker compose / podman compose, uses the repo's docker-compose.yml):
 docker compose up -d
 
-# 2. Open http://localhost/strava/me/settings.html  (http://localhost:8080/... with Podman above)
-#    Fill in your source (Strava API / scrape cookie / HealthSync), optional clubs, e-mail; save.
+# 2. In your browser open the Settings page: http://localhost/strava/me/settings.html
+#    (http://localhost:8080/strava/me/settings.html with the Podman example; on another
+#    machine use its IP/hostname instead of localhost). Fill in your source (Strava API / scrape cookie / HealthSync), optional clubs, e-mail; save.
 #    Settings live in the /data volume and survive restarts and image upgrades.
 
 # 3. Run the first sync now (otherwise it runs nightly, and at start with RUN_ON_START=1):
