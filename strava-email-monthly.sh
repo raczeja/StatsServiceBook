@@ -20,9 +20,11 @@
 #       0 9 1 1 *  /usr/bin/strava-email-yearly >> /var/log/strava-email-yearly.log 2>&1
 #     Recipients: STRAVA_EMAIL_YEARLY_TO (fallback: STRAVA_EMAIL_TO)
 #     Test override: STRAVA_EMAIL_TEST_YEAR=2025 /usr/bin/strava-email-yearly
-#     Content: annual podium-points summary, club totals (km / acts / elevation /
-#              athletes / avg km/h), top-5 athletes ranked by distance, and
-#              single-activity highlights.
+#     Content: one block per club — club totals (km / acts / elevation /
+#              athletes / avg km/h), top-5 athletes ranked by distance,
+#              single-activity highlights (with dates), a Year in Review
+#              (Earth/Everest, km-per-month bars, month champions,
+#              milestones), then that club's annual podium-points Top 5.
 #
 # SMTP settings come from /etc/strava-leaderboard.conf (shared by all modes).
 # The script is a no-op when the relevant email vars are not configured.
@@ -332,7 +334,11 @@ BODY="$TMP/body.html"
     printf '.cb{background:#fff;border-radius:0 0 6px 6px;box-shadow:0 1px 4px rgba(0,0,0,.1);margin-bottom:20px;overflow:hidden}'
     printf '.cn{padding:11px 16px;font-size:14px;font-weight:700;background:#2a2a2a;color:#fff}'
     printf 'table{width:100%%;border-collapse:collapse}'
-    printf 'tr:nth-child(even) td{background:#fafafa}'
+    if [ "$_mode" != "yearly" ]; then
+        # Yearly sections carry explicit inline backgrounds; row striping would paint
+        # random grey strips behind them.
+        printf 'tr:nth-child(even) td{background:#fafafa}'
+    fi
     printf '.nd{color:#666;padding:14px 16px;font-size:13px}'
     printf '.ft{color:#bbb;font-size:11px;text-align:center;padding:18px 0 6px}'
     printf '.yt{background:#1a1a1a;border-radius:4px;padding:4px 0;margin-bottom:12px}'
@@ -347,7 +353,8 @@ BODY="$TMP/body.html"
     printf '.hls{font-size:10px;color:#888}'
     printf '</style></head><body>\n<div class="w">\n'
     if [ "$_mode" = "yearly" ]; then
-        printf '<div class="hd"><h1>&#127942; Year in Review %s</h1><p>Strava Club Annual Summary</p></div>\n' \
+        # Table-based header: Outlook ignores div padding / <style> classes.
+        printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fc4c02" style="width:100%%;background:#fc4c02"><tr><td style="padding:26px 24px;background:#fc4c02;font-family:Arial,Helvetica,sans-serif;color:#ffffff"><div style="margin:0 0 6px 0;font-size:22px;font-weight:700;line-height:1.2;color:#ffffff">&#127942; Year in Review %s</div><div style="font-size:14px;color:#ffffff">Strava Club Annual Summary</div></td></tr></table>\n' \
             "$YEAR_LABEL"
     elif [ "$_mode" = "quarterly" ]; then
         printf '<div class="hd"><h1>&#127942; Monthly Club Top 3</h1><p>%s</p></div>\n' \
@@ -389,6 +396,60 @@ $_gym_json
 EOF
     _year_coverage_count="${_gym_count:-0}"
     _year_first_month="${_gym_first_month:-}"
+}
+
+_yr_sec=""
+# ---- Yearly email layout helpers ---------------------------------------------
+# Outlook's Word renderer ignores <style> blocks, div padding and most CSS
+# layout, so the yearly body is built from tables with inline styles: each
+# section is a table whose cells carry the padding and an explicit white
+# background (the global row-striping rule is not emitted in yearly mode).
+# Every element is written on its own line: SMTP/MTAs fold lines over ~1000
+# chars, and a fold inside a tag ("< /tr>") breaks the markup.
+_YF='font-family:Arial,Helvetica,sans-serif'
+# List rows (month champions / milestones): label cell + right-aligned value cell.
+_LD='style="padding:6px 6px 6px 0;font-size:12px;color:#222222;border-bottom:1px solid #eeeeee;vertical-align:middle"'
+_LDR='align="right" style="padding:6px 0 6px 6px;font-size:11px;color:#888888;border-bottom:1px solid #eeeeee;vertical-align:middle;text-align:right;white-space:nowrap"'
+_TDRB='nowrap style="padding:5px 6px;font-size:11px;border-bottom:1px solid #eee;vertical-align:middle;text-align:right;white-space:nowrap;font-weight:700;color:#fc4c02"'
+
+# _ys_open LABEL — starts a section: uppercase label row, then a padded content cell.
+_ys_open() {
+    printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%%;background:#ffffff">\n' >> "$BODY"
+    printf '<tr><td style="padding:20px 16px 8px 16px;background:#ffffff;%s;font-size:10px;font-weight:700;color:#888888;text-transform:uppercase;letter-spacing:1px">%s</td></tr>\n' "$_YF" "$1" >> "$BODY"
+    printf '<tr><td style="padding:0 16px;background:#ffffff;%s">\n' "$_YF" >> "$BODY"
+}
+_ys_note() {
+    printf '<p style="margin:0 0 8px 0;font-size:11px;color:#888888">%s</p>\n' "$1" >> "$BODY"
+}
+_ys_close() {
+    printf '</td></tr></table>\n' >> "$BODY"
+}
+_ys_spacer() {
+    printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%%;background:#ffffff"><tr><td height="20" style="height:20px;font-size:1px;line-height:1px;background:#ffffff">&nbsp;</td></tr></table>\n' >> "$BODY"
+}
+# _yn_cell VALUE CAPTION COLSPAN BORDER_LEFT BORDER_TOP — stat tile cell.
+_yn_cell() {
+    _yn_b=""
+    [ "$4" = "1" ] && _yn_b="border-left:1px solid #e0e0e0;"
+    [ "$5" = "1" ] && _yn_b="${_yn_b}border-top:1px solid #e0e0e0;"
+    printf '<td align="center" colspan="%s" style="padding:12px 6px;background:#f5f5f5;%s%s"><div style="font-size:18px;font-weight:700;color:#fc4c02">%s</div><div style="font-size:10px;color:#888888;margin-top:2px">%s</div></td>\n' \
+        "$3" "$_yn_b" "$_YF" "$1" "$2" >> "$BODY"
+}
+# Section switching inside the "Year in Review" pass: a new section (label +
+# list table) opens whenever the label changes; _yr_end closes the last one.
+_yr_switch() {
+    [ "$_yr_sec" = "$1" ] && return 0
+    _yr_end
+    _yr_sec="$1"
+    _ys_open "$1"
+    printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" style="width:100%%;border-collapse:collapse">\n' >> "$BODY"
+}
+_yr_end() {
+    if [ -n "$_yr_sec" ]; then
+        printf '</table>\n' >> "$BODY"
+        _ys_close
+        _yr_sec=""
+    fi
 }
 
 _render_podium_summary() {
@@ -460,30 +521,38 @@ _render_podium_summary() {
         esac
     fi
 
-    printf '<div style="padding:10px 12px;margin:8px 0;background:#f7f7f7;border:1px solid #eee;border-radius:4px">' >> "$BODY"
-    printf '<div style="font-size:13px;font-weight:700;color:#222">%s</div>' "$_ps_club_name" >> "$BODY"
+    # A regular section of the club's block (same look as the Top 5 table).
+    _ys_open "Annual Podium Points &middot; Top 5 &middot; $TARGET_YEAR"
     _get_year_month_coverage "$_ps_ndjson" "$TARGET_YEAR"
     if [ "$_year_coverage_count" -gt 0 ] && [ "$_year_coverage_count" -lt 12 ]; then
         _ps_first_label="$(_month_name "${_year_first_month#*-}")"
-        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Data available since %s %s (%s of 12 months)</div>' \
-            "$_ps_first_label" "$TARGET_YEAR" "$_year_coverage_count" >> "$BODY"
+        _ys_note "$(printf 'Data available since %s %s (%s of 12 months)' "$_ps_first_label" "$TARGET_YEAR" "$_year_coverage_count")"
     elif [ "$_year_coverage_count" -eq 0 ]; then
-        printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">No activity data recorded for %s.</div>' \
-            "$TARGET_YEAR" >> "$BODY"
+        _ys_note "No activity data recorded for $TARGET_YEAR."
     fi
-    printf '<div style="font-size:10px;color:#666;margin:3px 0 7px">Monthly podium points: 1st = 3, 2nd = 2, 3rd = 1.</div>' >> "$BODY"
+    _ys_note "Monthly podium points: 1st = 3, 2nd = 2, 3rd = 1."
     if [ -s "$_ps_rows" ]; then
-        printf '<table style="width:100%%;border-collapse:collapse;font-size:10px"><thead><tr><th style="text-align:left;padding:3px">#</th><th style="text-align:left;padding:3px">Athlete</th><th style="text-align:right;padding:3px">Points</th><th style="text-align:right;padding:3px">1st</th><th style="text-align:right;padding:3px">2nd</th><th style="text-align:right;padding:3px">3rd</th></tr></thead><tbody>' >> "$BODY"
+        {
+            printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" style="width:100%%;border-collapse:collapse;font-size:11px">\n<thead><tr>\n'
+            printf '<th %s width="26">#</th><th %s>Athlete</th>' "$_TH" "$_TH"
+            printf '<th %s width="52">Points</th><th %s width="36">1st</th><th %s width="36">2nd</th><th %s width="36">3rd</th>' "$_THR" "$_THR" "$_THR" "$_THR"
+            printf '</tr></thead><tbody>\n'
+        } >> "$BODY"
         while IFS="$(printf '\t')" read -r _ps_rank _ps_athlete _ps_points _ps_first _ps_second _ps_third; do
             [ -n "$_ps_rank" ] || continue
-            printf '<tr><td style="padding:3px">%s</td><td style="padding:3px">%s</td><td style="padding:3px;text-align:right;font-weight:700">%s</td><td style="padding:3px;text-align:right">%s</td><td style="padding:3px;text-align:right">%s</td><td style="padding:3px;text-align:right">%s</td></tr>' \
-                "$_ps_rank" "$_ps_athlete" "$_ps_points" "$_ps_first" "$_ps_second" "$_ps_third" >> "$BODY"
+            case "$_ps_rank" in
+                1) _ps_medal="&#129351;" ;; 2) _ps_medal="&#129352;" ;; 3) _ps_medal="&#129353;" ;;
+                *) _ps_medal="$_ps_rank" ;;
+            esac
+            printf '<tr><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td></tr>\n' \
+                "$_TD" "$_ps_medal" "$_TD" "$_ps_athlete" "$_TDRB" "$_ps_points" \
+                "$_TDR" "$_ps_first" "$_TDR" "$_ps_second" "$_TDR" "$_ps_third" >> "$BODY"
         done < "$_ps_rows"
-        printf '</tbody></table>' >> "$BODY"
+        printf '</tbody></table>\n' >> "$BODY"
     else
-        printf '<div style="font-size:11px;color:#777">&mdash; No podium results in this period.</div>' >> "$BODY"
+        _ys_note "&mdash; No podium results in this period."
     fi
-    printf '</div>\n' >> "$BODY"
+    _ys_close
 }
 
 if [ "$_mode" = "quarterly" ]; then
@@ -594,32 +663,8 @@ if [ "$_mode" = "quarterly" ]; then
     printf '</tbody></table>\n' >> "$BODY"
 fi
 
-if [ "$_mode" = "yearly" ]; then
-    ACTIVITIES_JSON="$WEB_DIR/activities.json"
-    printf '<div style="padding:10px 0 4px"><div style="font-size:15px;font-weight:700;margin-bottom:3px">Annual Podium Points &middot; Top 5 by club</div>' >> "$BODY"
-    printf '<div style="font-size:11px;color:#666;margin-bottom:8px">Each month is ranked by distance. Points are awarded as 3 for 1st, 2 for 2nd, and 1 for 3rd; only months with activity data are counted.</div></div>' >> "$BODY"
-    old_IFS="$IFS"; IFS=","
-    for club_id in $CLUB_IDS; do
-        club_id="$(printf '%s' "$club_id" | tr -d ' \t')"
-        [ -n "$club_id" ] || continue
-        club_name="Club $club_id"
-        if [ -f "$ACTIVITIES_JSON" ]; then
-            club_name="$(jq -r --arg id "$club_id" \
-                '.clubs[] | select(.clubId == $id) | (.club.name // empty) | @html' \
-                "$ACTIVITIES_JSON" 2>/dev/null || true)"
-            club_name="${club_name:-Club $club_id}"
-        fi
-        NDJSON="$STATE_DIR/activities_${club_id}.ndjson"
-        _safe_ndjson="$TMP/safe_podium_${club_id}.ndjson"
-        if [ -f "$NDJSON" ]; then
-            grep '^{.*}$' "$NDJSON" > "$_safe_ndjson" 2>/dev/null || : > "$_safe_ndjson"
-        else
-            : > "$_safe_ndjson"
-        fi
-        _render_podium_summary "$club_id" "$_safe_ndjson" "$club_name"
-    done
-    IFS="$old_IFS"
-fi
+# (Yearly mode: the annual podium-points Top 5 is rendered inside each club's
+# block below, after that club's totals / top-5 / highlights.)
 
 # --- Per-club leaderboard blocks ---------------------------------------------
 if [ "$_mode" != "quarterly" ]; then
@@ -644,7 +689,11 @@ for club_id in $CLUB_IDS; do
     fi
     club_name="${club_name:-Club $club_id}"
 
-    printf '<div class="cn">%s</div>\n' "$club_name" >> "$BODY"
+    if [ "$_mode" = "yearly" ]; then
+        printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#2a2a2a" style="width:100%%;background:#2a2a2a"><tr><td style="padding:12px 16px;background:#2a2a2a;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#ffffff">%s</td></tr></table>\n' "$club_name" >> "$BODY"
+    else
+        printf '<div class="cn">%s</div>\n' "$club_name" >> "$BODY"
+    fi
 
     if [ ! -f "$NDJSON" ]; then
         printf '<p class="nd">Activity store not found.</p>' >> "$BODY"
@@ -751,6 +800,7 @@ for club_id in $CLUB_IDS; do
                 (("\($mact[0].firstname // "") \($mact[0].lastname // "")") | ltrimstr(" ") | rtrimstr(" ") | @html),
                 ($mact | length | tostring),
                 "activities",
+                "",
                 ""
               else empty end
             ),
@@ -760,6 +810,7 @@ for club_id in $CLUB_IDS; do
                 ($tclimb.name | @html),
                 ($tclimb.elev | round | fmtint),
                 "m total",
+                "",
                 ""
               else empty end
             ),
@@ -769,7 +820,8 @@ for club_id in $CLUB_IDS; do
                 (("\($fast.firstname // "") \($fast.lastname // "")") | ltrimstr(" ") | rtrimstr(" ") | @html),
                 (if ($fast.moving_time // 0) > 0 then ($fast.distance / $fast.moving_time * 3.6 * 10 | round) / 10 else 0 end | tostring),
                 "km/h",
-                (($fast.sport_type // "") | @html)
+                (($fast.sport_type // "") | @html),
+                (($fast.firstSeen // "")[0:10])
               else empty end
             ),
             (
@@ -778,7 +830,8 @@ for club_id in $CLUB_IDS; do
                 (("\($long.firstname // "") \($long.lastname // "")") | ltrimstr(" ") | rtrimstr(" ") | @html),
                 (($long.distance // 0) / 1000 | fmtkm),
                 "km",
-                (($long.sport_type // "") | @html)
+                (($long.sport_type // "") | @html),
+                (($long.firstSeen // "")[0:10])
               else empty end
             ),
             (
@@ -787,7 +840,8 @@ for club_id in $CLUB_IDS; do
                 (("\($elev.firstname // "") \($elev.lastname // "")") | ltrimstr(" ") | rtrimstr(" ") | @html),
                 (($elev.total_elevation_gain // 0) | round | fmtint),
                 "m",
-                (($elev.sport_type // "") | @html)
+                (($elev.sport_type // "") | @html),
+                (($elev.firstSeen // "")[0:10])
               else empty end
             )' \
             "$_safe_ndjson" > "$YHL" \
@@ -806,31 +860,101 @@ for club_id in $CLUB_IDS; do
             continue
         fi
 
-        # Year in Numbers block
+        # Year in Review data: Earth/Everest, monthly km, champions, milestones.
+        YREV="$TMP/yrev_${club_id}.tsv"
+        jq -rn \
+            --arg year "$TARGET_YEAR" \
+            --arg merge "$MERGE_ATHLETES" \
+            --arg exclude "$EXCLUDE_ATHLETES" \
+            "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+            def fmtint: . as $n | if $n < 1000 then ($n|tostring) else (($n/1000|floor)|fmtint) + " " + ($n%1000|.+1000|tostring|.[1:]) end;
+            def fmtkm: (. * 10 | round) as $k10 | ($k10/10|floor|fmtint) + (if $k10%10 > 0 then "." + ($k10%10|tostring) else "" end);
+            def r1: (. * 10 | round) / 10;
+            def nm: ("\(.firstname // "") \(.lastname // "")" | ltrimstr(" ") | rtrimstr(" "));
+            ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as $mn |
+            [1000,2500,5000,10000,25000,50000,100000] as $ct |
+            [1000,2500,5000] as $at |
+            ([inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($year))] | normArr) as $yr |
+            if ($yr | length) == 0 then empty else
+            ($yr | map(.distance // 0) | add // 0) as $dist |
+            ($yr | map(.total_elevation_gain // 0) | add // 0) as $elev |
+            ([range(1;13)] | map(. as $m | ($m | tostring | if length < 2 then "0" + . else . end) as $mm
+               | ($yr | map(select((.firstSeen // "")[5:7] == $mm) | (.distance // 0)) | add // 0))) as $mk |
+            ($mk | max) as $mx |
+            ($yr | sort_by(.firstSeen // "")) as $s |
+            (reduce $s[] as $a ({club:0, chit:{}, ath:{}, names:{}};
+               ($a | athleteKey) as $k | ($a.distance // 0) as $d | (($a.firstSeen // "")[0:10]) as $dt
+               | .club += $d
+               | reduce $ct[] as $t (.; if (.chit[$t|tostring] == null) and .club >= $t * 1000 then .chit[$t|tostring] = $dt else . end)
+               | .ath[$k].total = ((.ath[$k].total // 0) + $d)
+               | reduce $at[] as $t (.; if (.ath[$k].hit[$t|tostring] == null) and .ath[$k].total >= $t * 1000 then .ath[$k].hit[$t|tostring] = $dt else . end)
+               | .names[$k] //= ($a | nm)
+            )) as $st |
+            ($yr | group_by((.firstSeen // "")[0:7])
+               | map((.[0].firstSeen[5:7] | tonumber) as $m
+                   | (group_by(athleteKey) | map({k: (.[0] | athleteKey), name: (.[0] | nm), d: (map(.distance // 0) | add // 0)})
+                      | map(select(.d > 0)) | sort_by(-.d) | .[0]) as $top
+                   | select($top != null) | {k: $top.k, name: $top.name, mon: $mn[$m - 1]})
+               | group_by(.k)
+               | map({name: .[0].name, wins: length, mons: (map(.mon) | join(", "))})
+               | sort_by([-.wins, (.name | ascii_downcase)])) as $champs |
+            ($st.ath | to_entries
+               | map(. as $e | ([$at[] | select($e.value.hit[tostring] != null)] | max) as $top
+                   | select($top != null) | {name: $st.names[$e.key], t: $top, date: $e.value.hit[$top | tostring]})
+               | sort_by([-.t, .date])) as $am |
+            ([$ct[] | select($st.chit[tostring] == null)] | first) as $nx |
+            (["tot", ($dist / 40075000 * 100 | r1 | tostring), ($elev / 8849 | r1 | tostring)] | @tsv),
+            ($mk | to_entries[]
+               | ["month", $mn[.key], (.value / 1000 | fmtkm),
+                  (if $mx > 0 and .value > 0 then ([1, (.value / $mx * 180 | round)] | max) else 0 end | tostring),
+                  (if .value == $mx and .value > 0 then "1" else "0" end)] | @tsv),
+            ($champs[] | ["champ", (.name | @html), (.wins | tostring), .mons] | @tsv),
+            ([$ct[] | select($st.chit[tostring] != null) | ["club", (. | fmtint), $st.chit[tostring]]] | .[-3:][] | @tsv),
+            (if $nx != null then (["next", ($nx | fmtint), (($nx * 1000 - $st.club) / 1000 | round | fmtint)] | @tsv) else empty end),
+            ($am[0:8][] | ["ath", (.name | @html), (.t | fmtint), .date] | @tsv),
+            (if ($am | length) > 8 then (["athmore", (($am | length) - 8 | tostring)] | @tsv) else empty end)
+            end' \
+            "$_safe_ndjson" > "$YREV" \
+            || { log "WARNING: jq failed building yearly year-in-review for club $club_id"; : > "$YREV"; }
+
+        # ---- Layout -----------------------------------------------------------
+        # Every section is a table with inline styles (see "Yearly email layout
+        # helpers"): Outlook ignores <style>, div padding and most CSS layout.
+        _y_earth=""; _y_ever=""
+        if [ -s "$YREV" ]; then
+            IFS="$(printf '\t')" read -r _y_tot _y_earth _y_ever < "$YREV" || true
+        fi
+
+        # Year in Numbers (+ Earth / Everest tiles in the same style)
         if [ -s "$YTOTALS" ]; then
             IFS="$(printf '\t')" read -r _ykm _yacts _yelev _yath _yavg _yfirst _ynewclub < "$YTOTALS" || true
-            {
-                printf '<div style="padding:12px 16px 4px">'
-                printf '<div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Year in Numbers</div>'
-                printf '<div style="border-radius:4px;overflow:hidden">'
-                printf '<table style="width:100%%;border-collapse:collapse;background:#f5f5f5"><tr>'
-                _yn_cell() { printf '<td style="text-align:center;padding:10px 6px;border-right:1px solid #e0e0e0"><div style="font-size:18px;font-weight:700;color:#fc4c02">%s</div><div style="font-size:10px;color:#888;margin-top:2px">%s</div></td>' "$1" "$2"; }
-                _yn_cell "$_ykm"   "km"
-                _yn_cell "$_yacts" "activities"
-                _yn_cell "$_yelev" "m elev"
-                _yn_cell "$_yath"  "athletes"
-                printf '<td style="text-align:center;padding:10px 6px"><div style="font-size:18px;font-weight:700;color:#fc4c02">%s</div><div style="font-size:10px;color:#888;margin-top:2px">%s</div></td>' "$_yavg" "avg km/h"
-                printf '</tr></table></div></div>\n'
-            } >> "$BODY"
+        fi
+        if [ -s "$YTOTALS" ]; then
+            _ys_open "Year in Numbers"
+            printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f5f5" style="width:100%%;border-collapse:collapse;background:#f5f5f5">\n<tr>\n' >> "$BODY"
+            _yn_cell "$_ykm"   "km"         1 0 0
+            _yn_cell "$_yacts" "activities" 1 1 0
+            _yn_cell "$_yelev" "m elev"     1 1 0
+            _yn_cell "$_yath"  "athletes"   1 1 0
+            _yn_cell "$_yavg"  "avg km/h"   1 1 0
+            printf '</tr>\n' >> "$BODY"
+            if [ -n "$_y_earth" ]; then
+                printf '<tr>\n' >> "$BODY"
+                _yn_cell "${_y_earth}%" "of Earth&#39;s circumference" 3 0 1
+                _yn_cell "${_y_ever}&times;" "Mount Everest of climbing" 2 1 1
+                printf '</tr>\n' >> "$BODY"
+            fi
+            printf '</table>\n' >> "$BODY"
+            _ys_close
         fi
 
         # Top 5 table
+        _ys_open "Top 5 &middot; $TARGET_YEAR"
+        if [ "${_ynewclub:-0}" = "1" ] && [ -n "${_yfirst:-}" ]; then
+            _ys_note "Club data since ${_yfirst%%T*}"
+        fi
         {
-            printf '<div style="padding:4px 16px 10px">'
-            printf '<div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin:8px 0 6px">Top 5 &middot; %s%s</div>' \
-                "$TARGET_YEAR" \
-                "$([ "${_ynewclub:-0}" = "1" ] && [ -n "${_yfirst:-}" ] && printf ' <span style="font-weight:400;text-transform:none;letter-spacing:0">since %s</span>' "$_yfirst")"
-            printf '<table style="width:100%%;border-collapse:collapse;font-size:11px">\n<thead><tr>\n'
+            printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" style="width:100%%;border-collapse:collapse;font-size:11px">\n<thead><tr>\n'
             printf '<th %s width="26">#</th><th %s>Athlete</th>' "$_TH" "$_TH"
             printf '<th %s width="60">km</th><th %s width="68">Time</th>' "$_THR" "$_THR"
             printf '<th %s width="52">m&#8593;</th><th %s width="38">Acts</th><th %s width="48">km/h</th>' "$_THR" "$_THR" "$_THR"
@@ -850,21 +974,21 @@ for club_id in $CLUB_IDS; do
                 "$_TDR" "$_yth" "$_ytm_pad" "$_TDR" "$_yel" "$_TDR" "$_yc" "$_TDR" "$_ya" >> "$BODY"
         done < "$YTOP5"
 
-        printf '</tbody></table></div>\n' >> "$BODY"
+        printf '</tbody></table>\n' >> "$BODY"
+        _ys_close
 
-        # Single-activity highlights
+        # Single-activity highlights (with dates)
         if [ -s "$YHL" ]; then
-            {
-                printf '<div style="padding:0 16px 14px">'
-                printf '<div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Highlights</div>'
-                printf '<table style="width:100%%;border-collapse:separate;border-spacing:4px 0"><tr>'
-            } >> "$BODY"
-
+            _ys_open "Highlights"
+            printf '<table width="100%%" cellpadding="0" cellspacing="4" border="0" style="width:100%%"><tr>\n' >> "$BODY"
             while IFS= read -r _htype && \
                   IFS= read -r _hname && \
                   IFS= read -r _hval  && \
                   IFS= read -r _hunit && \
-                  IFS= read -r _hsport; do
+                  IFS= read -r _hsport  && \
+                  IFS= read -r _hdate; do
+                _hsub="$_hsport"
+                if [ -n "$_hdate" ]; then _hsub="${_hsub:+$_hsub &middot; }$_hdate"; fi
                 case "$_htype" in
                     mostactive) _hicon="&#128293;"; _hlabel="Most Active"      ;;
                     topclimber) _hicon="&#128304;"; _hlabel="Top Climber"      ;;
@@ -873,13 +997,71 @@ for club_id in $CLUB_IDS; do
                     mostelev)   _hicon="&#127956;"; _hlabel="Best Elev. Single" ;;
                     *)          _hicon="&#9679;"  ; _hlabel="$_htype"           ;;
                 esac
-                printf '<td style="padding:10px 8px;vertical-align:top;border:1px solid #eee;border-radius:4px"><div style="font-size:18px;line-height:1.2">%s</div><div style="font-size:9px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin:3px 0 2px">%s</div><div style="font-size:15px;font-weight:700;color:#fc4c02;line-height:1.1">%s %s</div><div style="font-size:10px;color:#444;margin-top:2px">%s</div>%s</td>\n' \
+                printf '<td width="20%%" style="padding:10px 8px;vertical-align:top;border:1px solid #eeeeee;background:#fafafa;font-family:Arial,Helvetica,sans-serif"><div style="font-size:18px;line-height:1.2">%s</div><div style="font-size:9px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin:3px 0 2px">%s</div><div style="font-size:15px;font-weight:700;color:#fc4c02;line-height:1.1">%s %s</div><div style="font-size:10px;color:#444;margin-top:2px">%s</div>%s</td>\n' \
                     "$_hicon" "$_hlabel" "$_hval" "$_hunit" "$_hname" \
-                    "$([ -n "$_hsport" ] && printf '<div style="font-size:9px;color:#aaa">%s</div>' "$_hsport")" >> "$BODY"
+                    "$([ -n "$_hsub" ] && printf '<div style="font-size:9px;color:#aaa">%s</div>' "$_hsub")" >> "$BODY"
             done < "$YHL"
-
-            printf '</tr></table></div>\n' >> "$BODY"
+            printf '</tr></table>\n' >> "$BODY"
+            _ys_close
         fi
+
+        # Year in Review sections: monthly km bars, month champions, milestones.
+        # One pass over $YREV; _yr_switch opens a new section when the type changes.
+        if [ -s "$YREV" ]; then
+            _yr_sec=""
+            while IFS="$(printf '\t')" read -r _yt _y1 _y2 _y3 _y4; do
+                case "$_yt" in
+                    month)
+                        _yr_switch "Distance per month"
+                        _yb_col='#f7b79b'; [ "$_y4" = "1" ] && _yb_col='#fc4c02'
+                        _yb_km="$_y2 km"; [ "$_y2" = "0" ] && _yb_km='&ndash;'
+                        # The bar is a run of block characters (U+2588), 1..40 of them,
+                        # scaled to the best month. Text length cannot be overridden by
+                        # a mail client's table/width rules, unlike cell or table widths.
+                        _yb_n=0
+                        if [ "$_y3" -gt 0 ] 2>/dev/null; then
+                            _yb_n=$(( (_y3 * 40 + 90) / 180 ))
+                            [ "$_yb_n" -ge 1 ] || _yb_n=1
+                        fi
+                        _yb_bar=""
+                        _yb_i=0
+                        while [ "$_yb_i" -lt "$_yb_n" ]; do
+                            _yb_bar="${_yb_bar}&#9608;"
+                            _yb_i=$((_yb_i + 1))
+                        done
+                        printf '<tr>\n<td width="34" style="padding:2px 6px 2px 0;font-size:11px;color:#666666;white-space:nowrap">%s</td>\n' "$_y1" >> "$BODY"
+                        printf '<td style="padding:2px 0;font-size:11px;color:#666666;white-space:nowrap;line-height:12px"><span style="color:%s;font-size:11px;letter-spacing:0">%s</span> %s</td>\n</tr>\n' \
+                            "$_yb_col" "$_yb_bar" "$_yb_km" >> "$BODY"
+                        ;;
+                    champ)
+                        _yr_switch "Month champions"
+                        printf '<tr>\n<td %s>&#127942; %s <span style="color:#888888;font-size:10px">%s</span></td>\n<td %s><b style="color:#222222">%s %s</b></td>\n</tr>\n' \
+                            "$_LD" "$_y1" "$_y3" "$_LDR" "$_y2" "$([ "$_y2" = "1" ] && printf month || printf months)" >> "$BODY"
+                        ;;
+                    club)
+                        _yr_switch "Milestones"
+                        printf '<tr>\n<td %s>&#127937; Club passed <b>%s km</b></td>\n<td %s>%s</td>\n</tr>\n' "$_LD" "$_y1" "$_LDR" "$_y2" >> "$BODY"
+                        ;;
+                    next)
+                        _yr_switch "Milestones"
+                        printf '<tr>\n<td %s>&#127919; %s km to %s km</td>\n<td %s>next goal</td>\n</tr>\n' "$_LD" "$_y2" "$_y1" "$_LDR" >> "$BODY"
+                        ;;
+                    ath)
+                        _yr_switch "Milestones"
+                        printf '<tr>\n<td %s>&#127941; %s reached <b>%s km</b></td>\n<td %s>%s</td>\n</tr>\n' "$_LD" "$_y1" "$_y2" "$_LDR" "$_y3" >> "$BODY"
+                        ;;
+                    athmore)
+                        _yr_switch "Milestones"
+                        printf '<tr>\n<td colspan="2" %s>+%s more</td>\n</tr>\n' "$_LDR" "$_y1" >> "$BODY"
+                        ;;
+                esac
+            done < "$YREV"
+            _yr_end
+        fi
+
+        # Annual podium points (Top 5) for this club, below its other summaries
+        _render_podium_summary "$club_id" "$_safe_ndjson" "$club_name"
+        _ys_spacer
 
         continue
     fi
@@ -1113,7 +1295,12 @@ for addr in $_recipients; do
         printf 'Content-Type: text/html; charset=utf-8\r\n'
         printf 'Content-Transfer-Encoding: 8bit\r\n'
         printf '\r\n'
-        cat "$BODY"
+        # RFC 5322 caps lines at 998 chars and MTAs/mail clients fold longer ones,
+        # which can split a tag ("< /tr>") and leave elements open (strikethrough,
+        # broken layout). Put a line break between adjacent tags ("><" -> ">\n<");
+        # that is whitespace-neutral for HTML. No regex (jq may lack Oniguruma).
+        # CSS rules in the <style> block are split after "}" for the same reason.
+        jq -Rsj 'split("><") | join(">\n<") | split("}") | join("}\n")' "$BODY" 2>/dev/null || cat "$BODY"
     } | msmtp \
         --host="$_smtp_host" \
         --port="$_smtp_port" \

@@ -24,17 +24,18 @@ const BASE = `http://${HOST}:${PORT}/strava/me`;
 const PAGES = [
   { name: "club-dashboard",       url: `http://${HOST}:${PORT}/strava/index.html`, dark: false },
   { name: "club-dashboard-dark",  url: `http://${HOST}:${PORT}/strava/index.html`, dark: true  },
+  { name: "monthly-top3",         url: `http://${HOST}:${PORT}/strava/monthly.html`, dark: false },
   { name: "my-activities",        url: `${BASE}/index.html`,                       dark: false },
   { name: "stats",                url: `${BASE}/stats.html`,                       dark: false },
   { name: "heatmap",              url: `${BASE}/heatmap.html`,                     dark: false },
-  { name: "activity-detail",      url: `${BASE}/activity.html?id=18784255013`,     dark: false },
+  { name: "activity-detail",      url: `${BASE}/activity.html?id=magene-2026-07-12-50671559`, dark: false },
   { name: "bike-service",         url: `${BASE}/bike.html`,                        dark: false },
   { name: "data-quality",         url: `${BASE}/data-quality.html`,                dark: false },
   { name: "settings",             url: `${BASE}/settings.html`,                    dark: false },
   // Dark mode variants
   { name: "my-activities-dark",   url: `${BASE}/index.html`,                       dark: true  },
   { name: "stats-dark",           url: `${BASE}/stats.html`,                       dark: true  },
-  { name: "activity-detail-dark", url: `${BASE}/activity.html?id=18784255013`,     dark: true  },
+  { name: "activity-detail-dark", url: `${BASE}/activity.html?id=magene-2026-07-12-50671559`, dark: true  },
   { name: "bike-service-dark",    url: `${BASE}/bike.html`,                        dark: true  },
 ];
 
@@ -110,6 +111,20 @@ try {
       await page.evaluate(() => new Promise((r) => setTimeout(r, 1200)));
     } else {
       await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
+    }
+
+    if (name.startsWith("activity-detail")) {
+      // Wait for GPX fetch → climb detection so the "Climbing analysis" section is in the shot.
+      try {
+        await page.waitForFunction(
+          () => {
+            const box = document.getElementById("climb-profile-box");
+            return box && box.style.display !== "none" && box.querySelector("#svg-climbprof polygon");
+          },
+          { timeout: 15000 },
+        );
+      } catch (_) { console.warn("  climb-profile box did not render"); }
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 800)));
     }
 
     await shot(page, name, true);

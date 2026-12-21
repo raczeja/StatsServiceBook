@@ -22,7 +22,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | Page                  | URL                            | What it shows                                                                                                |
 | --------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | **Club leaderboard**  | `/strava/`                     | Monthly/yearly distance ranking for your Strava club, filterable by year and month                           |
-| **Monthly club top 3** | `/strava/monthly.html`         | Top-five podium-points standings with per-club bar graphics and partial-coverage start month, above the 12-month table |
+| **Monthly club top 3** | `/strava/monthly.html`         | Top-five podium-points standings with per-club bar graphics and partial-coverage start month, a per-club **Year in review** (selectable year), then the 12-month table |
 | **My Activities**     | `/strava/me/`                  | Sortable activity table with year/month/sport filters, bests strip, and monthly bar charts                   |
 | **Activity detail**   | `/strava/me/activity.html`     | Stat cards, interactive route map (Leaflet + OSM), GPX download when a local track is available, per-km splits, elevation, HR, cadence, temperature charts, gradient-distribution donut |
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
@@ -47,7 +47,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 - Shows the latest Strava, HealthSync, and club leaderboard run. Failed, disabled, unreported, or more-than-48-hour-old imports are flagged; HealthSync keepalive checks do not count as activity imports.
 - **Sync now** — each source card has a "↻ Sync now" button that triggers the corresponding script via `/cgi-bin/trigger-sync`; a "↻ Sync all" button triggers all sources at once. The button polls the status file and shows a live log while the run is in progress. Run IDs let the page detect completed runs even when the attempt timestamp does not change. The log follows new output unless you scroll up, in which case your reading position is preserved.
 - **Email status & send** — an "Email" section is always visible. The **"Send email now"** form appears first, followed by status cards when their status files are present. On desktop, drag the heading handles to reorder these cards; the order is saved in browser `localStorage`, and **Reset order** restores the default. The form lets you trigger Monthly / Weekly / Yearly emails on demand. Optionally enter an override recipient address (leave blank to use configured recipients), then click Send — the request POSTs to `/cgi-bin/send-email`.
-- The January Year in Review email includes a club-by-club podium summary for the previous calendar year, ranking the top five athletes by points (1st = 3, 2nd = 2, 3rd = 1). It shows each club's first available month when that year has fewer than 12 months of activity data.
+- The January Year in Review email is built **per club**: each club gets its own block with year totals, top five athletes by distance and single-activity highlights, then a **Year in Review** (km as % of Earth's circumference and elevation as multiples of Everest, km-per-month bars with the best month highlighted, month champions, club/athlete milestones; highlights also show the date), followed by that club's annual podium-points Top 5 for the previous calendar year (1st = 3, 2nd = 2, 3rd = 1). The podium block shows the club's first available month when that year has fewer than 12 months of activity data.
 - **Cookie management** — when scrape mode is active, a "Session cookie" section shows the current `_strava4_session` validity (green / amber / red). An inline form lets you paste a fresh cookie value; saving calls `/cgi-bin/update-cookie` which writes it to both My Activities and leaderboard configs and clears the session cache. Previously the banner appeared on the dashboard and leaderboard pages; it now lives only on this page.
 - Activity import status is recorded in `strava-sync-status.json` and `healthsync-sync-status.json`; leaderboard status is in `/strava/leaderboard-sync-status.json`; email status in `email-{monthly,weekly,yearly}-status.json`.
 
@@ -71,6 +71,7 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 
 - Month/year filter, multiple clubs (`STRAVA_CLUB_IDS`), ranked by distance with avg speed
 - **Monthly top 3 page** — `/strava/monthly.html` always shows the top five per-club podium standings and stacked points graphics across the last 12 completed calendar months, above the monthly table with one top-three-by-distance column per club. Clubs with fewer than 12 covered months show their first available month and coverage count. Podium scoring is 3 points for 1st, 2 for 2nd, and 1 for 3rd.
+- **Year in review (Monthly top 3 page)** — below the podium standings, `/strava/monthly.html` shows one card per club for the year chosen in the dropdown (defaults to the latest year with data). Each card has: total km as a share of Earth's circumference (40 075 km) and total elevation as multiples of Mount Everest (8 849 m); a 12-bar inline-SVG chart of km per month with the best month highlighted; **month champions** (who topped distance each month, with win counts); **milestones** (club totals passing 1 000 / 2 500 / 5 000 / 10 000 … km with the date, km to go to the next one, and athletes reaching 1 000 / 2 500 / 5 000 km); and a **hall of fame** with the longest, fastest and highest-climb single activities and their dates. Everything is computed in the browser from `activities.json` — no extra files or config.
 - Per-club sections: filtered-period tiles, Top 5 year athletes, single-activity highlights (fastest / longest / most elevation), this-year summary, all-time club totals
 - Scrape-only (browser session cookie — the Strava club API no longer exists); each daily run also **refreshes stored activities that an athlete edited on Strava** (elevation, distance, title, sport), so corrections show up on the leaderboard
 - Missing surnames are recovered from the club leaderboard when available, matched by athlete ID to avoid confusing people with the same first name; ambiguous matches are left unchanged
@@ -150,6 +151,10 @@ Feature guides: [Features](https://github.com/raczeja/StatsServiceBook/wiki/Feat
 | :--------------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------: |
 | ![Club dashboard](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/club-dashboard.png) | ![My Activities](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/my-activities.png) |
 
+| Monthly club top 3 (podium standings + year in review) |
+| :---: |
+| ![Monthly club top 3](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/monthly-top3.png) |
+
 |                                             Personal stats                                              |                                              Activity detail (map + splits)                                              |                                                Bike service tracker                                                |
 | :-----------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------: |
 | ![My Stats](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/stats.png) | ![Activity detail](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/activity-detail.png) | ![Bike service](https://raw.githubusercontent.com/raczeja/StatsServiceBook/main/test/screenshots/bike-service.png) |
@@ -207,7 +212,7 @@ scp -r . root@192.168.1.1:/tmp/strava
 ssh root@192.168.1.1 sh /tmp/strava/install.sh
 ```
 
-**2. Edit the config.** Easiest: open `http://<router-ip>/strava/me/settings.html` and fill in the source(s) you use (untick the ones you don't — e.g. HealthSync — to hide them). Or by hand (choose one data source):
+**2. Configure — no file editing needed.** `install.sh` creates the config files and writes the Settings page, so everything (credentials, data source, clubs, paths, email/SMTP, bike defaults) can be set in the browser: open `http://<router-ip>/strava/me/settings.html`, fill in the source(s) you use (untick the ones you don't — e.g. HealthSync — to hide them) and save. Every option in the config templates appears there automatically. Only the one-time credential *acquisition* happens outside the router (Strava API app / refresh token, browser session cookie, or Google OAuth — see the data-source guides linked above); you paste the results into the page. Editing by hand still works (choose one data source):
 
 ```sh
 vi /etc/strava-my-activities.conf     # Strava API or scrape mode
@@ -228,7 +233,6 @@ A healthy run ends with `done.`. Any `ERROR:` line means the run aborted — che
 
 - My Activities: `http://<router-ip>/strava/me/`
 - Settings: `http://<router-ip>/strava/me/settings.html`
-  - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
   - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
 - Data completeness: `http://<router-ip>/strava/me/data-quality.html`
 - Club leaderboard: `http://<router-ip>/strava/`

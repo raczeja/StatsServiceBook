@@ -2833,16 +2833,35 @@ STRAVA_EMAIL_TEST_YEAR=2026 \
 STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/yearly-message.eml" \
 PATH="$_qtr_fakebin:$PATH" \
     sh "$_qtr_email_dir/strava-email-yearly" >/dev/null 2>&1
-_yearly_email="$(cat "$_qtr_email_dir/yearly-message.eml")"
-assert_eq "yearly-email-podium" "annual-summary-heading" "$(printf '%s' "$_yearly_email" | grep -q 'Annual Podium Points &middot; Top 5 by club' && printf 1 || printf 0)" "1"
+# The sender puts a line break between adjacent tags (RFC 5322 998-char line limit),
+# so join lines before matching markup that spans tags ("</td><td ...").
+_yearly_email_lines_over_limit="$(awk 'length($0) > 998' "$_qtr_email_dir/yearly-message.eml" | wc -l | tr -d ' ')"
+_yearly_email="$(tr -d '\n' < "$_qtr_email_dir/yearly-message.eml")"
+assert_eq "yearly-email-linelength" "no-line-over-998-chars" "$_yearly_email_lines_over_limit" "0"
+assert_eq "yearly-email-podium" "annual-summary-heading-per-club" "$(printf '%s' "$_yearly_email" | grep -o 'Annual Podium Points &middot; Top 5 &middot; 2026' | wc -l | tr -d ' ')" "2"
+assert_eq "yearly-email-podium" "no-global-podium-header" "$(printf '%s' "$_yearly_email" | grep -q 'Top 5 by club' && printf 1 || printf 0)" "0"
+# Per-club order: club header, then that club's Top 5 table, then its podium block.
+_ye_flat="$(printf '%s' "$_yearly_email" | tr -d '\n')"
+_ye_first_podium="${_ye_flat%%Annual Podium Points*}"
+assert_eq "yearly-email-podium" "podium-after-club-top5" "$(printf '%s' "$_ye_first_podium" | grep -q 'Top 5 &middot; 2026' && printf 1 || printf 0)" "1"
+# Year in Review block (per club): Earth/Everest, monthly bars, champions, dated highlights.
+assert_eq "yearly-email-review" "section-per-club" "$(printf '%s' "$_yearly_email" | grep -o '>Distance per month</td>' | wc -l | tr -d ' ')" "2"
+assert_eq "yearly-email-review" "before-podium" "$(printf '%s' "$_ye_first_podium" | grep -q '>Distance per month</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "earth-and-everest" "$(printf '%s' "$_yearly_email" | grep -o 'Mount Everest' | wc -l | tr -d ' ')" "2"
+assert_eq "yearly-email-review" "monthly-bars" "$(printf '%s' "$_yearly_email" | grep -q 'Distance per month' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "bars-are-block-characters" "$(printf '%s' "$_yearly_email" | grep -q 'color:#fc4c02;font-size:11px;letter-spacing:0">&#9608;' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "sections-use-inline-padding-cells" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:20px 16px 8px 16px;background:#ffffff;' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "month-champions" "$(printf '%s' "$_yearly_email" | grep -q 'Month champions' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "champion-win-counted" "$(printf '%s' "$_yearly_email" | grep -q 'Ada A <span[^>]*>Jan</span></td><td [^>]*><b[^>]*>1 month</b>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-review" "highlights-dated" "$(printf '%s' "$_yearly_email" | grep -q '>2026-0[1-3]-[0-9][0-9]</div>' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "partial-year-start-month" "$(printf '%s' "$_yearly_email" | grep -q 'Data available since January 2026 (3 of 12 months)' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "full-year-omits-start-month" "$(printf '%s' "$_yearly_email" | grep -o 'Data available since' | wc -l | tr -d ' ')" "1"
-assert_eq "yearly-email-podium" "timestamp-dated-activities-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "full-year-athlete-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Full Year</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "annual-points-leader-and-places" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Bea B</td><td style="padding:3px;text-align:right;font-weight:700">5</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">0</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "third-place-counted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Cy C</td><td style="padding:3px;text-align:right;font-weight:700">3</td><td style="padding:3px;text-align:right">0</td><td style="padding:3px;text-align:right">1</td><td style="padding:3px;text-align:right">1</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "fifth-place-shown" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Eli E</td>' && printf 1 || printf 0)" "1"
-assert_eq "yearly-email-podium" "sixth-place-omitted" "$(printf '%s' "$_yearly_email" | grep -q '<td style="padding:3px">Dan D</td>' && printf 1 || printf 0)" "0"
+assert_eq "yearly-email-podium" "timestamp-dated-activities-counted" "$(printf '%s' "$_yearly_email" | grep -q 'Bea B</td><td [^>]*>5</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "full-year-athlete-counted" "$(printf '%s' "$_yearly_email" | grep -q 'Full Year</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "annual-points-leader-and-places" "$(printf '%s' "$_yearly_email" | grep -q 'Bea B</td><td [^>]*>5</td><td [^>]*>1</td><td [^>]*>1</td><td [^>]*>0</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "third-place-counted" "$(printf '%s' "$_yearly_email" | grep -q 'Cy C</td><td [^>]*>3</td><td [^>]*>0</td><td [^>]*>1</td><td [^>]*>1</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "fifth-place-shown" "$(printf '%s' "$_yearly_email" | grep -q 'Eli E</td><td [^>]*>2</td>' && printf 1 || printf 0)" "1"
+assert_eq "yearly-email-podium" "sixth-place-omitted" "$(printf '%s' "$_yearly_email" | grep -q 'Dan D</td><td [^>]*>[0-9]*</td><td [^>]*>[0-9]*</td><td [^>]*>[0-9]*</td><td [^>]*>[0-9]*</td>' && printf 1 || printf 0)" "0"
 assert_eq "yearly-email-podium" "corrupt-polish-name-repaired" "$(printf '%s' "$_yearly_email" | grep -q 'Adrian &#379;uk' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "utf8-transfer-encoding-declared" "$(printf '%s' "$_yearly_email" | grep -q 'Content-Transfer-Encoding: 8bit' && printf 1 || printf 0)" "1"
 

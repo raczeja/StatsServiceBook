@@ -421,6 +421,45 @@ test.describe("club-monthly-top-three", () => {
     expect(text.join(" ")).not.toContain("Too Old");
   });
 
+  test("year-review-renders-between-podium-and-table", async () => {
+    expect(await page.locator("#yr-heading").textContent()).toBe("Year in review");
+    const order = await page.evaluate(() => {
+      const yr = document.querySelector("#year-review");
+      return !!(document.querySelector("#podium-summary").compareDocumentPosition(yr) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && !!(yr.compareDocumentPosition(document.querySelector(".monthly-table")) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(order).toBe(true);
+    expect(await page.locator("#yr-select").inputValue()).toBe("2026");
+    expect(await page.locator("#yr-select option").allTextContents()).toContain("2025");
+    expect(await page.locator(".yr-card").count()).toBe(await page.evaluate(() => DATA.clubs.length));
+  });
+
+  test("year-review-totals-chart-champions-milestones-records", async () => {
+    const card = page.locator(".yr-card").filter({ hasText: "Sample Running Club" });
+    const tiles = await card.locator(".yr-tile").allTextContents();
+    expect(tiles[0]).toContain("235 km");
+    expect(tiles[0]).toContain("0.6% of Earth");
+    expect(tiles[1]).toContain("0 m");
+    expect(await card.locator("svg.yr-chart rect.yr-bar").count()).toBe(12);
+    expect(await card.locator("svg.yr-chart rect.yr-bar.best").count()).toBe(1);
+    expect(await card.locator("svg.yr-chart rect.yr-bar.best title").textContent()).toBe("June: 85 km");
+    const text = await card.textContent();
+    expect(text).toContain("Runner Four D — 1 month");
+    expect(text).toContain("Runner One A — 1 month");
+    expect(text).toContain("765 km to 1 000 km");
+    expect(text).toContain("Longest Runner One A — 50.0 km");
+    expect(text).toContain("10 Jun");
+  });
+
+  test("year-review-year-selector-switches-year", async () => {
+    await page.selectOption("#yr-select", "2025");
+    expect(await page.locator("#yr-select").inputValue()).toBe("2025");
+    const card = page.locator(".yr-card").filter({ hasText: "Sample Running Club" });
+    expect(await card.textContent()).toContain("No activities in 2025.");
+    await page.selectOption("#yr-select", "2026");
+    expect(await page.locator(".yr-card").filter({ hasText: "Sample Running Club" }).locator(".yr-tile").count()).toBe(2);
+  });
+
   test("monthly-page-links-back-to-leaderboard", async () => {
     expect(await page.getAttribute('.nav a[href="index.html"]', "href")).toBe("index.html");
   });
