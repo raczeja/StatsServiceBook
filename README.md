@@ -248,16 +248,16 @@ The easiest way to run StatsServiceBook on any machine (Linux, Mac, Windows, Ras
 **Step 1 — Start it** (one command):
 
 ```sh
-docker run -d --name statsservicebook -p 80:80 -v statsservicebook_data:/data -e TZ=Europe/Warsaw -e RUN_ON_START=1 jraczek/statsservicebook:latest && echo "Started. Open http://localhost/strava/me/settings.html"
+docker run -d --name statsservicebook -p 8080:80 -v statsservicebook_data:/data -e TZ=Europe/Warsaw -e RUN_ON_START=1 jraczek/statsservicebook:latest && echo "Started. Open http://localhost:8080/strava/me/settings.html"
 ```
 
-When it finishes, the command prints the Settings URL to open. `http://localhost/` redirects to the dashboard. If port 80 is taken, or something else on Windows answers there with a 404 (IIS/http.sys), map another port with `-p 8080:80` and use `http://localhost:8080/...`.
+When it finishes, the command prints the Settings URL to open. `http://localhost:8080/` redirects to the dashboard. 8080 is used because on Windows something else (IIS/http.sys) often answers on port 80 with a 404; if you want port 80, use `-p 80:80` and drop `:8080` from the URLs. If 8080 is also busy ("address already in use"), pick any free port, e.g. `-p 8081:80`.
 
-Prefer compose? `docker compose up -d && echo "Started. Open http://localhost/strava/me/settings.html"` does the same. Podman (rootless): use `-p 8080:80` and the image `docker.io/jraczek/statsservicebook:latest`.
+Prefer compose? `docker compose up -d && echo "Started. Open http://localhost:8080/strava/me/settings.html"` does the same. Podman (rootless) uses the same `-p 8080:80` with the image `docker.io/jraczek/statsservicebook:latest`.
 
-**Step 2 — Enter your credentials.** Open <http://localhost/strava/me/settings.html> (with Podman: `http://localhost:8080/...`; on another machine use its IP instead of `localhost`). Fill in the one data source you use (Strava API, Strava scrape cookie, or HealthSync), then click save. Settings are kept in the `/data` volume, so they survive restarts and upgrades. Leave the folder options as they are.
+**Step 2 — Enter your credentials.** Open <http://localhost:8080/strava/me/settings.html> (on another machine use its IP instead of `localhost`). Fill in the one data source you use (Strava API, Strava scrape cookie, or HealthSync), then click save. Settings are kept in the `/data` volume, so they survive restarts and upgrades. Leave the folder options as they are.
 
-**Step 3 — Sync and view.** Open <http://localhost/strava/me/data-quality.html> and click **Sync all** (or **Sync now** next to one source) to load your data. Otherwise it happens nightly. Then open <http://localhost/strava/me/>. (Terminal alternative: `docker exec statsservicebook ssb-run my`.)
+**Step 3 — Sync and view.** Open <http://localhost:8080/strava/me/data-quality.html> and click **Sync all** (or **Sync now** next to one source) to load your data. Otherwise it happens nightly. Then open <http://localhost:8080/strava/me/>. (Terminal alternative: `docker exec statsservicebook ssb-run my`.)
 
 Sources you don't fill in are simply skipped. That's all you need — no config file to create or mount.
 
