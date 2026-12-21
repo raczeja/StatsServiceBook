@@ -1,8 +1,8 @@
 # Strava Club Leaderboard — Docker config template
-# Copy to a local file, fill in your credentials, then mount it:
-#
-#   cp docker/strava-leaderboard.conf.example leaderboard.conf
-#   docker run ... -v ./leaderboard.conf:/etc/strava-leaderboard.conf:ro ...
+# Seeded into the /data volume on first start and edited on the Settings page
+# (http://localhost/strava/me/settings.html) - no file editing or mounting needed.
+# Advanced: you can still bind-mount your own file at /etc/<same name>.conf;
+# it then replaces the volume copy at every container start.
 #
 # The leaderboard scrapes Strava's web club feed with your browser session cookie
 # (the Club Activities API was removed by Strava).

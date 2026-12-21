@@ -1,8 +1,8 @@
 # HealthSync / Google Drive — Docker config template
-# Copy to a local file, fill in your credentials, then mount it:
-#
-#   cp docker/healthsync-activities.conf.example healthsync.conf
-#   docker run ... -v ./healthsync.conf:/etc/healthsync-activities.conf:ro ...
+# Seeded into the /data volume on first start and edited on the Settings page
+# (http://localhost/strava/me/settings.html) - no file editing or mounting needed.
+# Advanced: you can still bind-mount your own file at /etc/<same name>.conf;
+# it then replaces the volume copy at every container start.
 #
 # See https://github.com/raczeja/StatsServiceBook/wiki/Data-Source-HealthSync
 # for the one-time Google OAuth setup that produces GOOGLE_REFRESH_TOKEN.

@@ -50,6 +50,11 @@ COPY config.example             /usr/share/strava-config/config.example
 COPY config-my.example          /usr/share/strava-config/config-my.example
 COPY config-healthsync.example  /usr/share/strava-config/config-healthsync.example
 
+# Docker-flavoured templates (paths pre-set to /data): seeded into /data/config on first start
+COPY docker/strava-my-activities.conf.example   /usr/share/strava-config/docker/strava-my-activities.conf.example
+COPY docker/strava-leaderboard.conf.example     /usr/share/strava-config/docker/strava-leaderboard.conf.example
+COPY docker/healthsync-activities.conf.example  /usr/share/strava-config/docker/healthsync-activities.conf.example
+
 # Sysupgrade self-heal (router-only; installed to /etc by install.sh)
 COPY strava-restore.sh            /etc/strava-restore.sh
 
@@ -87,6 +92,15 @@ RUN chmod 0755 /entrypoint.sh
 # /data holds all persistent state (token cache, activity store, bike-service data).
 # Mount this as a named volume or host directory so data survives container restarts.
 VOLUME ["/data"]
+
+# Live configs live on the volume so the Settings page can edit them (atomic mv in the
+# same directory). The entrypoint seeds them from the templates on first start.
+ENV STRAVA_CONFIG=/data/config/strava-leaderboard.conf \
+    STRAVA_LEADERBOARD_CONF=/data/config/strava-leaderboard.conf \
+    STRAVA_MY_CONFIG=/data/config/strava-my-activities.conf \
+    STRAVA_MY_CONF=/data/config/strava-my-activities.conf \
+    HEALTHSYNC_CONFIG=/data/config/healthsync-activities.conf \
+    HEALTHSYNC_CONF=/data/config/healthsync-activities.conf
 
 EXPOSE 80
 

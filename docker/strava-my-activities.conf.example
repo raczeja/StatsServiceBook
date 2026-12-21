@@ -1,8 +1,8 @@
 # Strava My Activities — Docker config template
-# Copy to a local file, fill in your credentials, then mount it:
-#
-#   cp docker/strava-my-activities.conf.example my-activities.conf
-#   docker run ... -v ./my-activities.conf:/etc/strava-my-activities.conf:ro ...
+# Seeded into the /data volume on first start and edited on the Settings page
+# (http://localhost/strava/me/settings.html) - no file editing or mounting needed.
+# Advanced: you can still bind-mount your own file at /etc/<same name>.conf;
+# it then replaces the volume copy at every container start.
 #
 # Data source: "api" (Strava API OAuth) or "scrape" (browser session cookie).
 STRAVA_MY_SOURCE="api"

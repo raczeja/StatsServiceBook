@@ -4658,6 +4658,7 @@ for _f in \
     /usr/bin/strava-leaderboard-html.sh \
     /usr/bin/strava-offline.sh \
     /usr/bin/healthsync-fit-import.sh \
+    /entrypoint.sh \
     /etc/strava-restore.sh \
     /opt/install.sh \
 ; do
@@ -5963,6 +5964,140 @@ else
     err "$S" "rerender-exits-successfully" \
         "$(tail -n 8 "$_ir/run.log" 2>/dev/null | tr '\n' ' ')"
 fi
+
+# ── docker-entrypoint / ssb-run ───────────────────────────────────────────────
+# /entrypoint.sh run against a scratch tree (SSB_* overrides, SSB_PREPARE_ONLY=1 stops
+# before crond/lighttpd), plus the generated ssb-run wrapper with stub binaries.
+S="docker-entrypoint"
+_de="$TMP/de"
+mkdir -p "$_de/etc"
+_de_run() { # runs the entrypoint in prepare-only mode against $_de; extra env via caller
+    SSB_PREPARE_ONLY=1 SSB_DATA="$_de/data" SSB_WEB="$_de/www" SSB_ETC="$_de/etc" \
+    SSB_BIN="$_de/bin" SSB_LOG="$_de/log" SSB_CRON_FILE="$_de/crontab" \
+    STRAVA_MY_CONF="$_de/data/config/strava-my-activities.conf" \
+    STRAVA_LEADERBOARD_CONF="$_de/data/config/strava-leaderboard.conf" \
+    HEALTHSYNC_CONF="$_de/data/config/healthsync-activities.conf" \
+        sh /entrypoint.sh
+}
+mkdir -p "$_de/bin"
+if _de_run > "$_de/out1.txt" 2>&1; then ok "$S" "prepare-only-exits-zero"
+else err "$S" "prepare-only-exits-zero" "$(tail -3 "$_de/out1.txt" | tr '\n' ' ')"; fi
+
+_all=1
+for _n in strava-my-activities strava-leaderboard healthsync-activities; do
+    [ -f "$_de/data/config/$_n.conf" ] || _all=0
+done
+assert_eq "$S" "seeds-three-confs-from-templates" "$_all" "1"
+assert_eq "$S" "seeded-conf-mode-600" \
+    "$(stat -c '%a' "$_de/data/config/strava-my-activities.conf" 2>/dev/null || echo '?')" "600"
+assert_eq "$S" "seeded-conf-has-docker-paths" \
+    "$(grep -c '^STRAVA_MY_STATE_DIR="/data/strava-my-activities"' "$_de/data/config/strava-my-activities.conf")" "1"
+assert_eq "$S" "etc-conf-is-symlink-to-volume-copy" \
+    "$(readlink "$_de/etc/strava-my-activities.conf")" "$_de/data/config/strava-my-activities.conf"
+[ -x "$_de/bin/ssb-run" ] && ok "$S" "ssb-run-installed-executable" || err "$S" "ssb-run-installed-executable" "missing"
+assert_eq "$S" "ssb-run-syntax-valid" "$(sh -n "$_de/bin/ssb-run" 2>&1 && echo ok)" "ok"
+
+assert_eq "$S" "crontab-has-three-jobs" "$(wc -l < "$_de/crontab" | tr -d ' ')" "3"
+assert_eq "$S" "crontab-default-my-schedule" \
+    "$(grep -c '^55 23 \* \* \* ssb-run my >> ' "$_de/crontab")" "1"
+assert_eq "$S" "crontab-default-leaderboard-schedule" \
+    "$(grep -c '^50 23 \* \* \* ssb-run leaderboard >> ' "$_de/crontab")" "1"
+
+[ -s "$_de/www/strava/me/settings.html" ] && ok "$S" "settings-page-written" || err "$S" "settings-page-written" "missing"
+[ -x "$_de/www/cgi-bin/config-edit" ] && ok "$S" "config-edit-cgi-written" || err "$S" "config-edit-cgi-written" "missing"
+assert_eq "$S" "cgi-edits-the-live-volume-file-not-etc-symlink" \
+    "$(grep -c "^CONF_ME=\"$_de/data/config/strava-my-activities.conf\"" "$_de/www/cgi-bin/config-edit")" "1"
+assert_eq "$S" "placeholder-index-redirects-to-settings" \
+    "$(grep -c 'url=settings.html' "$_de/www/strava/me/index.html")" "1"
+
+# Second start: user edits survive, and a real index.html is not clobbered.
+printf 'STRAVA_REFRESH_TOKEN="keepme"\n' >> "$_de/data/config/strava-my-activities.conf"
+printf 'REAL' > "$_de/www/strava/me/index.html"
+_de_run > "$_de/out2.txt" 2>&1 || true
+assert_eq "$S" "restart-keeps-user-edits" \
+    "$(grep -c '^STRAVA_REFRESH_TOKEN="keepme"' "$_de/data/config/strava-my-activities.conf")" "1"
+assert_eq "$S" "restart-keeps-real-index" "$(cat "$_de/www/strava/me/index.html")" "REAL"
+assert_eq "$S" "restart-does-not-reseed" "$(grep -c 'created from template' "$_de/out2.txt")" "0"
+
+# Custom cron schedule via env.
+CRON_MY_ACTIVITIES="5 4 * * *" _de_run > /dev/null 2>&1 || true
+assert_eq "$S" "crontab-honours-cron-env" "$(grep -c '^5 4 \* \* \* ssb-run my ' "$_de/crontab")" "1"
+
+# Legacy mounted (regular, non-symlink) /etc file overrides the volume copy.
+rm -f "$_de/etc/strava-leaderboard.conf"
+printf 'STRAVA_SESSION_COOKIE="mounted"\nSTRAVA_CLUB_IDS="1"\n' > "$_de/etc/strava-leaderboard.conf"
+_de_run > "$_de/out3.txt" 2>&1 || true
+assert_eq "$S" "mounted-conf-copied-over-volume-copy" \
+    "$(grep -c '^STRAVA_SESSION_COOKIE="mounted"' "$_de/data/config/strava-leaderboard.conf")" "1"
+[ ! -L "$_de/etc/strava-leaderboard.conf" ] && ok "$S" "mounted-conf-not-replaced-by-symlink" \
+    || err "$S" "mounted-conf-not-replaced-by-symlink" "became a symlink"
+assert_eq "$S" "mounted-conf-announced" "$(grep -c 'using the mounted' "$_de/out3.txt")" "1"
+
+# ── ssb-run ───────────────────────────────────────────────────────────────────
+S="ssb-run"
+_sr="$TMP/sr"
+mkdir -p "$_sr/stubs"
+for _b in strava-leaderboard strava-my-activities healthsync-activities; do
+    printf '#!/bin/sh\necho "RAN %s" >> "%s/ran.txt"\n' "$_b" "$_sr" > "$_sr/stubs/$_b"
+    chmod 0755 "$_sr/stubs/$_b"
+done
+_sr_run() { # <job> <leaderboard-conf-body> <my-conf-body> <hs-conf-body>
+    printf '%s' "$2" > "$_sr/lb.conf"; printf '%s' "$3" > "$_sr/my.conf"; printf '%s' "$4" > "$_sr/hs.conf"
+    : > "$_sr/ran.txt"
+    _sr_rc=0
+    PATH="$_sr/stubs:$PATH" STRAVA_LEADERBOARD_CONF="$_sr/lb.conf" STRAVA_MY_CONF="$_sr/my.conf" \
+        HEALTHSYNC_CONF="$_sr/hs.conf" sh "$_de/bin/ssb-run" "$1" > "$_sr/out.txt" 2>&1 || _sr_rc=$?
+}
+_sr_ran() { tr -d '\n' < "$_sr/ran.txt"; }
+
+_sr_run my '' 'STRAVA_CLIENT_ID=""
+STRAVA_REFRESH_TOKEN=""
+' ''
+assert_eq "$S" "my-empty-conf-skipped" "$(_sr_ran)" ""
+assert_eq "$S" "my-empty-conf-exit-zero" "$_sr_rc" "0"
+assert_eq "$S" "skip-message-points-to-settings" "$(grep -c 'not configured yet' "$_sr/out.txt")" "1"
+
+_sr_run my '' 'STRAVA_REFRESH_TOKEN="tok"
+' ''
+assert_eq "$S" "my-api-needs-client-id-too" "$(_sr_ran)" ""
+_sr_run my '' 'STRAVA_CLIENT_ID="1"
+STRAVA_REFRESH_TOKEN="tok"
+' ''
+assert_eq "$S" "my-api-creds-run" "$(_sr_ran)" "RAN strava-my-activities"
+_sr_run my '' 'STRAVA_MY_SOURCE="scrape"
+STRAVA_SESSION_COOKIE="abc"
+' ''
+assert_eq "$S" "my-scrape-cookie-runs" "$(_sr_ran)" "RAN strava-my-activities"
+
+_sr_run leaderboard 'STRAVA_SESSION_COOKIE="abc"
+' '' ''
+assert_eq "$S" "leaderboard-needs-club-ids" "$(_sr_ran)" ""
+_sr_run leaderboard 'STRAVA_SESSION_COOKIE="abc"
+STRAVA_CLUB_IDS="123"
+' '' ''
+assert_eq "$S" "leaderboard-configured-runs" "$(_sr_ran)" "RAN strava-leaderboard"
+
+_sr_run healthsync '' '' 'GOOGLE_REFRESH_TOKEN=""
+'
+assert_eq "$S" "healthsync-empty-skipped" "$(_sr_ran)" ""
+_sr_run healthsync '' '' 'GOOGLE_REFRESH_TOKEN="r"
+'
+assert_eq "$S" "healthsync-refresh-token-runs" "$(_sr_ran)" "RAN healthsync-activities"
+_sr_run healthsync '' '' 'LOCAL_DRIVE_DIR="/x"
+'
+assert_eq "$S" "healthsync-local-drive-runs" "$(_sr_ran)" "RAN healthsync-activities"
+
+_sr_run my '' 'STRAVA_SESSION_COOKIE="abc"
+' ''
+assert_eq "$S" "only-requested-job-runs" "$(_sr_ran)" "RAN strava-my-activities"
+
+_sr_run bogus '' '' '' || true
+assert_eq "$S" "unknown-job-exit-2" "$_sr_rc" "2"
+assert_eq "$S" "unknown-job-runs-nothing" "$(_sr_ran)" ""
+
+_sr_run my '' '' ''
+assert_eq "$S" "my-missing-vars-skipped-not-error" "$_sr_rc" "0"
+
 
 # ── summary ───────────────────────────────────────────────────────────────────
 

@@ -1,72 +1,113 @@
 #!/bin/sh
 # Docker entrypoint for StatsServiceBook.
-# Detects which config files are mounted, wires up crond, then starts lighttpd.
+# Seeds editable configs under /data/config (so the Settings page works with no
+# mounted file), wires up crond, writes the Settings page, then starts lighttpd.
 set -eu
 
-DATA=/data
-WEB=/www
-CGI=/www/cgi-bin
+# Overridable only so test/shell-tests.sh can run this against a scratch tree
+# (SSB_PREPARE_ONLY=1 also stops before crond/lighttpd). Production uses the defaults.
+DATA="${SSB_DATA:-/data}"
+WEB="${SSB_WEB:-/www}"
+CGI="$WEB/cgi-bin"
+ETC="${SSB_ETC:-/etc}"
+BIN="${SSB_BIN:-/usr/local/bin}"
+CONF_DIR="$DATA/config"
+TPL="${SSB_TPL:-/usr/share/strava-config/docker}"
 
 mkdir -p \
   "$CGI" \
+  "$CONF_DIR" \
   "$DATA/strava-leaderboard" \
   "$DATA/strava-my-activities" \
   "$DATA/healthsync" \
   "$WEB/strava/me/details" \
   "$WEB/strava/me/gpx" \
-  /var/log
+  "${SSB_LOG:-/var/log}"
 
-CRON_FILE=/tmp/crontab
+# --- configs -----------------------------------------------------------------
+# The live config is always /data/config/<name>.conf (the image sets the env vars
+# the scripts and the Settings CGI read). Order of precedence per file:
+#   1. a file bind-mounted at /etc/<name>.conf (legacy setup) is copied over the
+#      volume copy at every start, so the mount stays the source of truth;
+#   2. otherwise the volume copy is kept, seeded from the template on first start.
+for _n in strava-my-activities strava-leaderboard healthsync-activities; do
+  _live="$CONF_DIR/$_n.conf"
+  if [ -f "$ETC/$_n.conf" ] && [ ! -L "$ETC/$_n.conf" ]; then
+    cp "$ETC/$_n.conf" "$_live"
+    echo "==> $_n.conf: using the mounted $ETC/$_n.conf (Settings page edits are overwritten at restart)"
+  else
+    if [ ! -f "$_live" ]; then
+      cp "$TPL/$_n.conf.example" "$_live"
+      echo "==> $_n.conf: created from template - fill it in on the Settings page"
+    fi
+    ln -sf "$_live" "$ETC/$_n.conf"
+  fi
+  chmod 600 "$_live"
+done
+
+# --- run wrapper -------------------------------------------------------------
+# cron and RUN_ON_START both go through this: a source whose credentials are still
+# empty is skipped quietly instead of failing, so the schedule needs no editing
+# after the user fills in the Settings page.
+cat > "$BIN/ssb-run" <<'WRAP'
+#!/bin/sh
+# usage: ssb-run leaderboard|my|healthsync
+case "$1" in
+  leaderboard) _c="$STRAVA_LEADERBOARD_CONF"; _b=strava-leaderboard ;;
+  my)          _c="$STRAVA_MY_CONF";          _b=strava-my-activities ;;
+  healthsync)  _c="$HEALTHSYNC_CONF";         _b=healthsync-activities ;;
+  *) echo "usage: ssb-run leaderboard|my|healthsync" >&2; exit 2 ;;
+esac
+_ok=$(
+  # shellcheck disable=SC1090
+  . "$_c" 2>/dev/null || exit 0
+  case "$1" in
+    leaderboard) [ -n "${STRAVA_SESSION_COOKIE:-}" ] && [ -n "${STRAVA_CLUB_IDS:-}" ] && echo 1 ;;
+    my)          { [ -n "${STRAVA_SESSION_COOKIE:-}" ] || { [ -n "${STRAVA_CLIENT_ID:-}" ] && [ -n "${STRAVA_REFRESH_TOKEN:-}" ]; }; } && echo 1 ;;
+    healthsync)  { [ -n "${GOOGLE_REFRESH_TOKEN:-}" ] || [ -n "${LOCAL_DRIVE_DIR:-}" ]; } && echo 1 ;;
+  esac
+)
+if [ "$_ok" != 1 ]; then
+  echo "==> $_b: skipped - not configured yet (open /strava/me/settings.html)"
+  exit 0
+fi
+exec "$_b"
+WRAP
+chmod 0755 "$BIN/ssb-run"
+
+CRON_FILE="${SSB_CRON_FILE:-/tmp/crontab}"
 : > "$CRON_FILE"
-FOUND=0
-
-if [ -f /etc/strava-leaderboard.conf ]; then
-  FOUND=1
-  SCHED="${CRON_LEADERBOARD:-50 23 * * *}"
-  echo "$SCHED strava-leaderboard >> /var/log/strava-leaderboard.log 2>&1" >> "$CRON_FILE"
-  echo "==> strava-leaderboard cron: $SCHED"
+echo "${CRON_LEADERBOARD:-50 23 * * *} ssb-run leaderboard >> /var/log/strava-leaderboard.log 2>&1" >> "$CRON_FILE"
+echo "${CRON_MY_ACTIVITIES:-55 23 * * *} ssb-run my >> /var/log/strava-my-activities.log 2>&1" >> "$CRON_FILE"
+echo "${CRON_HEALTHSYNC:-55 23 * * *} ssb-run healthsync >> /var/log/healthsync-activities.log 2>&1" >> "$CRON_FILE"
+if [ "${SSB_PREPARE_ONLY:-0}" != 1 ]; then
+  crontab "$CRON_FILE"
+  crond
 fi
 
-if [ -f /etc/strava-my-activities.conf ]; then
-  FOUND=1
-  SCHED="${CRON_MY_ACTIVITIES:-55 23 * * *}"
-  echo "$SCHED strava-my-activities >> /var/log/strava-my-activities.log 2>&1" >> "$CRON_FILE"
-  echo "==> strava-my-activities cron: $SCHED"
+# --- Settings page -------------------------------------------------------------
+# Written now so a fresh container is usable before the first sync. Later runs
+# regenerate it. Until then, /strava/me/ redirects to it.
+(
+  CGI_DIR="$CGI"
+  WEB_DIR="$WEB/strava/me"
+  log() { echo "==> $*"; }
+  # shellcheck disable=SC1091
+  . "${SSB_SETTINGS_SH:-/usr/bin/strava-my-html-settings.sh}"
+) || echo "WARNING: could not write the Settings page"
+if [ ! -f "$WEB/strava/me/index.html" ]; then
+  printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=settings.html"><a href="settings.html">Open Settings</a>\n' \
+    > "$WEB/strava/me/index.html"
 fi
 
-if [ -f /etc/healthsync-activities.conf ]; then
-  FOUND=1
-  SCHED="${CRON_HEALTHSYNC:-55 23 * * *}"
-  echo "$SCHED healthsync-activities >> /var/log/healthsync-activities.log 2>&1" >> "$CRON_FILE"
-  echo "==> healthsync-activities cron: $SCHED"
-fi
+[ "${SSB_PREPARE_ONLY:-0}" = 1 ] && exit 0
 
-if [ "$FOUND" = "0" ]; then
-  echo "WARNING: no config mounted. Mount at least one of:"
-  echo "  /etc/strava-my-activities.conf"
-  echo "  /etc/strava-leaderboard.conf"
-  echo "  /etc/healthsync-activities.conf"
-  echo "See https://github.com/raczeja/StatsServiceBook/wiki/Docker"
-fi
-
-crontab "$CRON_FILE"
-crond
-
-# Optional first-run: execute each enabled script before handing off to lighttpd.
+# Optional first-run: execute each configured source once before handing off.
 if [ "${RUN_ON_START:-0}" = "1" ]; then
-  if [ -f /etc/strava-leaderboard.conf ]; then
-    echo "==> running strava-leaderboard ..."
-    strava-leaderboard 2>&1 || echo "ERROR: strava-leaderboard failed"
-  fi
-  if [ -f /etc/strava-my-activities.conf ]; then
-    echo "==> running strava-my-activities ..."
-    strava-my-activities 2>&1 || echo "ERROR: strava-my-activities failed"
-  fi
-  if [ -f /etc/healthsync-activities.conf ]; then
-    echo "==> running healthsync-activities ..."
-    healthsync-activities 2>&1 || echo "ERROR: healthsync-activities failed"
-  fi
+  for _j in leaderboard my healthsync; do
+    ssb-run "$_j" 2>&1 || echo "ERROR: $_j failed"
+  done
 fi
 
-echo "==> serving on :80 — open http://localhost/strava/me/"
+echo "==> serving on :80 - open http://localhost/strava/me/settings.html to configure"
 exec lighttpd -D -f /etc/lighttpd/lighttpd.conf

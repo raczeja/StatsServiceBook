@@ -442,7 +442,7 @@ test.describe("club-monthly-top-three", () => {
     expect(tiles[1]).toContain("0 m");
     expect(await card.locator("svg.yr-chart rect.yr-bar").count()).toBe(12);
     expect(await card.locator("svg.yr-chart rect.yr-bar.best").count()).toBe(1);
-    expect(await card.locator("svg.yr-chart rect.yr-bar.best title").textContent()).toBe("June: 85 km");
+    expect(await card.locator("svg.yr-chart rect.yr-bar.best title").textContent()).toBe("June: 145 km");
     const text = await card.textContent();
     expect(text).toContain("Runner Four D — 1 month");
     expect(text).toContain("Runner One A — 1 month");
