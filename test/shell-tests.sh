@@ -3759,6 +3759,26 @@ S="heatmap-cache-corruption"
         "$(grep -c 'WARNING: heatmap cache has malformed records' "$_hcc_td/log.txt" || true)" "1"
 }
 
+# ── heatmap-skip-and-corrupt-detail ─────────────────────────────────────────
+# Production TMP is a fresh mktemp -d each run, so the skip signature must not embed
+# the TMP path; and one corrupt detail JSON must not drop every other activity's route.
+S="heatmap-skip-and-corrupt-detail"
+{
+    _hsk_td="$TMP/heatmap_skip"
+    rm -rf "$_hsk_td"; mkdir -p "$_hsk_td/web/gpx" "$_hsk_td/web/details" "$_hsk_td/state" "$_hsk_td/tmp1" "$_hsk_td/tmp2"
+    printf '%s\n' '{"activities":[{"id":42,"date":"2026-12-01","sport_type":"Ride"},{"id":43,"date":"2026-12-02","sport_type":"Ride"}]}' > "$_hsk_td/web/activities.json"
+    printf '%s\n' '{"id":42,"map":{"polyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}' > "$_hsk_td/web/details/42.json"
+    printf '%s' '{"id":43,"map":{"poly' > "$_hsk_td/web/details/43.json"
+    _hsk_run() ( WEB_DIR="$_hsk_td/web" DETAIL_DIR="$_hsk_td/web/details" STATE_DIR="$_hsk_td/state" TMP="$_hsk_td/$1"
+        log() { printf '%s\n' "$*" >> "$_hsk_td/log.txt"; }
+        . /usr/bin/strava-my-html-heatmap.sh >/dev/null 2>&1 )
+    _hsk_run tmp1
+    assert_eq "$S" "corrupt-detail-keeps-other-routes" "$(jq -r '.[0].e' "$_hsk_td/web/heatmap.json")" '_p~iF~ps|U_ulLnnqC_mqNvxq`@'
+    _hsk_run tmp2
+    assert_eq "$S" "unchanged-input-skips-assembly-despite-new-TMP" \
+        "$(grep -c 'heatmap.json up-to-date' "$_hsk_td/log.txt" || true)" "1"
+}
+
 # ── heatmap-assembly-error ──────────────────────────────────────────────────
 # A failed jq assembly must preserve the previous map and report the failure.
 S="heatmap-assembly-error"

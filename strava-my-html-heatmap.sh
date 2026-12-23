@@ -23,20 +23,21 @@ if [ -f "$WEB_DIR/activities.json" ]; then
     printf '%s' "$_hm_ver" > "$_hm_verfile"
   fi
   [ -f "$_hm_cache" ] || : > "$_hm_cache"
-  if [ -s "$_hm_cache" ]; then
+  # Cheap shape check first (grep, no JSON parse of the multi-MB cache on every run);
+  # only when a line is off-shape (e.g. truncated by a power cut) run the jq repair.
+  # The clean copy is written beside the cache so the final mv is an atomic rename
+  # (TMP is tmpfs; the cache lives on persistent storage).
+  if [ -s "$_hm_cache" ] \
+    && [ "$(grep -c . "$_hm_cache" 2>/dev/null || true)" != "$(grep -c '^{"k":"[^"]*","p":[.*]}$' "$_hm_cache" 2>/dev/null || true)" ]; then
     if jq -Rrc 'fromjson? | select(type == "object" and (.k | type == "string") and (.p | type == "array"))' \
-      "$_hm_cache" > "$TMP/hm_cache.clean" 2>/dev/null; then
+      "$_hm_cache" > "$_hm_cache.clean" 2>/dev/null; then
       _hm_cache_rows="$(grep -c . "$_hm_cache" 2>/dev/null || true)"
-      _hm_valid_rows="$(grep -c . "$TMP/hm_cache.clean" 2>/dev/null || true)"
-      if [ "${_hm_valid_rows:-0}" -lt "${_hm_cache_rows:-0}" ]; then
-        log "WARNING: heatmap cache has malformed records; recovered $_hm_valid_rows/$_hm_cache_rows valid records"
-        mv "$TMP/hm_cache.clean" "$_hm_cache"
-      else
-        rm -f "$TMP/hm_cache.clean"
-      fi
+      _hm_valid_rows="$(grep -c . "$_hm_cache.clean" 2>/dev/null || true)"
+      log "WARNING: heatmap cache has malformed records; recovered $_hm_valid_rows/$_hm_cache_rows valid records"
+      mv "$_hm_cache.clean" "$_hm_cache"
     else
       log "WARNING: unable to validate heatmap cache; leaving it unchanged"
-      rm -f "$TMP/hm_cache.clean"
+      rm -f "$_hm_cache.clean"
     fi
   fi
   # Strava: no gpx_file field → derive from numeric id.
@@ -52,9 +53,21 @@ if [ -f "$WEB_DIR/activities.json" ]; then
   grep -o '^{"k":"[^"]*"' "$_hm_cache" 2>/dev/null | awk -F'"' '{print $4}' > "$TMP/hm_have.txt" || true
   _hm_details="${DETAIL_DIR:-$WEB_DIR/details}"
   if [ -d "$_hm_details" ] && ls "$_hm_details"/*.json >/dev/null 2>&1; then
-    jq -s 'map(select(.id != null) | {(.id | tostring):
-      (if ((.map.summary_polyline // "") | length) > 0 then .map.summary_polyline else (.map.polyline // "") end)}) | add // {}' \
-      "$_hm_details"/*.json > "$TMP/hm_polylines.json" 2>/dev/null || printf '{}' > "$TMP/hm_polylines.json"
+    # Streamed (reduce over inputs): only the id→polyline map is kept in RAM, never all
+    # detail files at once. If one file is corrupt jq aborts, so fall back to a per-file
+    # pass that skips just the bad file instead of losing every route.
+    _hm_pl_filter='select(.id != null) | {(.id | tostring):
+      (if ((.map.summary_polyline // "") | length) > 0 then .map.summary_polyline else (.map.polyline // "") end)}'
+    if ! jq -n "reduce (inputs | $_hm_pl_filter) as \$o ({}; . + \$o)" \
+        "$_hm_details"/*.json > "$TMP/hm_polylines.json" 2>/dev/null; then
+      : > "$TMP/hm_polylines.ndjson"
+      for _hm_df in "$_hm_details"/*.json; do
+        jq -c "$_hm_pl_filter" "$_hm_df" >> "$TMP/hm_polylines.ndjson" 2>/dev/null || true
+      done
+      jq -s 'add // {}' "$TMP/hm_polylines.ndjson" > "$TMP/hm_polylines.json" 2>/dev/null \
+        || printf '{}' > "$TMP/hm_polylines.json"
+    fi
+    unset _hm_pl_filter _hm_df
   else
     printf '{}' > "$TMP/hm_polylines.json"
   fi
@@ -79,7 +92,7 @@ if [ -f "$WEB_DIR/activities.json" ]; then
     [ $((_hm_n % 50)) -eq 0 ] && log "html: heatmap.json — $_hm_n/$_hm_total sampled" >&2
   done < "$TMP/hm_missing.txt"
   # Skip the (slow) assembly when nothing was sampled and the activity list is unchanged.
-  _hm_sig="$_hm_ver $(jq -c '[.activities[]? | [.id, .date, .sport_type, .gpx_file]]' "$WEB_DIR/activities.json" 2>/dev/null | md5sum) $(md5sum "$TMP/hm_polylines.json")"
+  _hm_sig="$_hm_ver $(jq -c '[.activities[]? | [.id, .date, .sport_type, .gpx_file]]' "$WEB_DIR/activities.json" 2>/dev/null | md5sum) $(md5sum < "$TMP/hm_polylines.json")"  # stdin: md5sum <file> would embed the random $TMP path and defeat the skip
   if [ "$_hm_n" -eq 0 ] && [ -f "$WEB_DIR/heatmap.json" ] && [ "$(cat "$_hm_sigfile" 2>/dev/null)" = "$_hm_sig" ]; then
     log "html: heatmap.json up-to-date (no new GPX files, activity list unchanged) — skipping"
   else
