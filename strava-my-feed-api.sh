@@ -10,7 +10,12 @@ while [ "$page" -le "$MAX_PAGES" ]; do
     -H "Authorization: Bearer $ACCESS_TOKEN" \
     -o "$TMP/page.json" || die "activities fetch failed (page $page)"
 
-  count="$(jq 'length' "$TMP/page.json" 2>/dev/null || echo 0)"
+  # A non-array body (truncated download, error object, HTML) must NOT be read as
+  # "empty page = end of feed": reached_end=1 lets section 3 prune stored
+  # activities that are merely missing from this partial feed.
+  jq -e 'type == "array"' "$TMP/page.json" >/dev/null 2>&1 \
+    || die "activities fetch: page $page is not a JSON array (response starts: $(head -c 200 "$TMP/page.json" | tr '\n\r' '  '))"
+  count="$(jq 'length' "$TMP/page.json")"
   [ "$count" -gt 0 ] || { log "page $page empty, stopping"; reached_end=1; break; }
 
   # jq cannot safely represent every 64-bit JSON integer. Prefer Strava's

@@ -30,7 +30,9 @@ while [ "$page" -le "$MAX_PAGES" ]; do
   # Parse the response. Modern Strava returns JSON; older versions may return
   # a JS/HTML fragment. Try JSON array, JSON wrapper, then HTML ID extraction.
   : > "$TMP/sc_acts.ndjson"
-  if jq -e 'type == "array" and length > 0' "$TMP/sc_page.raw" >/dev/null 2>&1; then
+  if jq -e 'type == "array" and length == 0' "$TMP/sc_page.raw" >/dev/null 2>&1; then
+    log "  page $page empty, stopping"; reached_end=1; break
+  elif jq -e 'type == "array" and length > 0' "$TMP/sc_page.raw" >/dev/null 2>&1; then
     jq -c '.[]' "$TMP/sc_page.raw" > "$TMP/sc_acts.ndjson"
   elif jq -e '(.activities // .models) | type == "array"' "$TMP/sc_page.raw" >/dev/null 2>&1; then
     jq -c '(.activities // .models)[]' "$TMP/sc_page.raw" > "$TMP/sc_acts.ndjson"

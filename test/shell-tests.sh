@@ -3367,6 +3367,45 @@ assert_eq "$S" "legacy-id-fallback" \
       elif .id != null then (.id | tostring) else null end
     ')" "12345"
 
+# ── silent-failure-guards ─────────────────────────────────────────────────────
+# Runtime: a non-array API page (truncated body / error object) must die, not be read
+# as "end of feed" (reached_end=1 would let §3 prune stored activities).
+S="silent-failure-guards"
+_sfg_dir="$TMP/sfg-api"; rm -rf "$_sfg_dir"; mkdir -p "$_sfg_dir"
+printf '%s\n' '{"message":"Authorization Error"}' > "$_sfg_dir/page.json"
+: > "$_sfg_dir/all.ndjson"
+(
+    curl_retry() {
+        while [ "$#" -gt 0 ]; do
+            if [ "$1" = "-o" ]; then cp "$_sfg_dir/page.json" "$2"; return 0; fi
+            shift
+        done
+        return 1
+    }
+    log() { :; }
+    die() { printf '%s' "$*" > "$_sfg_dir/died"; exit 1; }
+    TMP="$_sfg_dir"; MAX_PAGES=1; PER_PAGE=200; ACCESS_TOKEN="t"
+    STRAVA_API_BASE="https://example.invalid"; page=1; reached_end=0
+    . /usr/bin/strava-my-feed-api.sh
+) || true
+assert_eq "$S" "api-non-array-page-dies" "$([ -f "$_sfg_dir/died" ] && printf yes || printf no)" "yes"
+assert_eq "$S" "api-non-array-page-appends-nothing" "$(grep -c . "$_sfg_dir/all.ndjson" || true)" "0"
+# Static: patterns that made failures invisible must not come back.
+for _sfg_f in strava-my-activities strava-my-detail-backfill healthsync-activities strava-leaderboard; do
+    _sfg_p="/usr/bin/$_sfg_f"; [ -f "$_sfg_p" ] || _sfg_p="/usr/bin/$_sfg_f.sh"
+    assert_eq "$S" "no-grep-c-or-echo-0-$_sfg_f" "$(grep -c 'grep -c[^|]*|| echo 0' "$_sfg_p" || true)" "0"
+done
+for _sfg_f in strava-my-activities healthsync-activities strava-leaderboard; do
+    assert_ne "$S" "activities-json-write-dies-on-jq-failure-$_sfg_f" \
+        "$(grep -c 'die "building activities.json failed' "/usr/bin/$_sfg_f" || true)" "0"
+    assert_eq "$S" "no-silent-and-mv-activities-json-$_sfg_f" \
+        "$(grep -c '^ *&& mv "\$WEB_DIR/activities.json.tmp"' "/usr/bin/$_sfg_f" || true)" "0"
+done
+assert_ne "$S" "healthsync-download-failure-retries-activity" \
+    "$(grep -c '_hs_dl_fail' /usr/bin/healthsync-activities || true)" "0"
+assert_ne "$S" "scrape-norm-failure-blocks-pruning" \
+    "$(grep -c '_sc_norm_fail:-0}" -gt 0' /usr/bin/strava-my-activities || true)" "0"
+
 # ── scrape-distance-parsing ───────────────────────────────────────────────────
 # The scrape normalization uses split(",") | join(".") | try tonumber catch 0
 # to convert string km distances (possibly comma-decimal from locale) to meters.
@@ -5849,7 +5888,13 @@ for _p in /usr/bin/strava-my-activities "$(dirname "$0")/../strava-my-activities
 done
 _rb="$TMP/rb"
 mkdir -p "$_rb/web/details" "$_rb/web/gpx" "$_rb/state" "$_rb/cgi" "$_rb/tmp" "$_rb/fakebin"
-printf '#!/bin/sh\nprintf "[]"\n' > "$_rb/fakebin/curl"
+# Like real `curl -o FILE`: the body goes to the file (an absent file is a failed fetch).
+cat > "$_rb/fakebin/curl" <<'FAKECURL'
+#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+if [ -n "$out" ]; then printf '[]' > "$out"; else printf '[]'; fi
+FAKECURL
 chmod 0755 "$_rb/fakebin/curl"
 cat > "$_rb/conf" <<CONF
 STRAVA_CLIENT_ID="x"

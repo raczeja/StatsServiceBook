@@ -246,7 +246,8 @@ run_weather_backfill() {
       _rw_p1_nocoord=$((_rw_p1_nocoord+1))
       jq --arg id "$_wid" 'if .[$id] == null then .[$id]={"t":null,"s":"no-coord"} else . end' "$_rw_cache" > "$_rw_cache.tmp" \
         && jq -e . "$_rw_cache.tmp" >/dev/null 2>&1 \
-        && mv "$_rw_cache.tmp" "$_rw_cache"
+        && mv "$_rw_cache.tmp" "$_rw_cache" \
+        || log "WARNING: weather: cache write failed for activity $_wid (disk full or corrupt cache?)"
       continue
     fi
     _fw_temp_source="" _fw_t="" _fw_apparent_temp="" _fw_wind_speed="" _fw_wind_dir="" _fw_weathercode="" _fw_precipitation=""
@@ -259,7 +260,8 @@ run_weather_backfill() {
        '.[$id]={v:2,t:$t,s:$s,at:$at,ws:$ws,wd:$wd,wc:$wc,pr:$pr}' "$_rw_cache" \
        > "$_rw_cache.tmp" \
        && jq -e . "$_rw_cache.tmp" >/dev/null 2>&1 \
-       && mv "$_rw_cache.tmp" "$_rw_cache"
+       && mv "$_rw_cache.tmp" "$_rw_cache" \
+       || log "WARNING: weather: cache write failed for activity $_wid (disk full or corrupt cache?)"
     _rw_p1_fetched=$((_rw_p1_fetched+1))
     _rw_p1_rem=$((_rw_p1_unc - _rw_p1_fetched - _rw_p1_fail))
     if [ $((_rw_p1_fetched % 25)) -eq 0 ]; then
@@ -298,7 +300,8 @@ run_weather_backfill() {
        '.[$id]={v:2,t:$t,s:$s,at:$at,ws:$ws,wd:$wd,wc:$wc,pr:$pr}' "$_rw_cache" \
        > "$_rw_cache.tmp" \
        && jq -e . "$_rw_cache.tmp" >/dev/null 2>&1 \
-       && mv "$_rw_cache.tmp" "$_rw_cache"
+       && mv "$_rw_cache.tmp" "$_rw_cache" \
+       || log "WARNING: weather: cache write failed for activity $_wid (disk full or corrupt cache?)"
     _rw_p3_fetched=$((_rw_p3_fetched+1))
   done < "$_rw_tmp/rw3.ndjson"
   if [ "$_rw_p3_fetched" -gt 0 ]; then

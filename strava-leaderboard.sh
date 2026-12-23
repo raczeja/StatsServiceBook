@@ -782,12 +782,14 @@ while IFS= read -r club_id; do
         if [ -n "$_ef_elev" ]; then
           jq -c --arg s "$_ef_sig" --argjson e "$_ef_elev" \
             '. + {($s): $e}' "$ELEV_CACHE" > "$ELEV_CACHE.tmp" \
-            && mv "$ELEV_CACHE.tmp" "$ELEV_CACHE"
+            && mv "$ELEV_CACHE.tmp" "$ELEV_CACHE" \
+            || log "WARNING: club $club_id: could not update elevation cache"
           _ef_ok=$(( _ef_ok + 1 ))
         else
           jq -c --arg s "$_ef_sig" '. + {($s): -1}' \
             "$ELEV_CACHE" > "$ELEV_CACHE.tmp" \
-            && mv "$ELEV_CACHE.tmp" "$ELEV_CACHE"
+            && mv "$ELEV_CACHE.tmp" "$ELEV_CACHE" \
+            || log "WARNING: club $club_id: could not update elevation cache"
         fi
         rm -f "$_ef_page"
       fi
@@ -801,7 +803,8 @@ while IFS= read -r club_id; do
       else .
       end
     ' "$CLUB_STORE" > "$TMP/store_elev.ndjson" \
-      && mv "$TMP/store_elev.ndjson" "$CLUB_STORE"
+      && mv "$TMP/store_elev.ndjson" "$CLUB_STORE" \
+      || log "WARNING: club $club_id: applying cached Run elevation to the store failed"
   fi
 
   # Retroactive sanity-purge of the persistent store. The merge guards above only
@@ -841,6 +844,13 @@ while IFS= read -r club_id; do
   # lines from reaching jq's NDJSON parser in 5a/5b).
   grep '^{.*}$' "$CLUB_STORE" > "$TMP/store_${club_id}.json" 2>/dev/null \
     || : > "$TMP/store_${club_id}.json"
+  # The filter silently drops truncated/corrupt lines; say so, otherwise rows just
+  # vanish from the board.
+  _lb_total="$(grep -c . "$CLUB_STORE" 2>/dev/null || true)"
+  _lb_kept="$(grep -c . "$TMP/store_${club_id}.json" 2>/dev/null || true)"
+  if [ "${_lb_kept:-0}" -lt "${_lb_total:-0}" ]; then
+    log "WARNING: club $club_id: $((_lb_total - _lb_kept)) malformed store line(s) ignored (truncated write?) — leaderboard built from $_lb_kept rows"
+  fi
 
   # Unchanged club: when the store, club info, this script, the grouping knobs and
   # the calendar day (daily snapshot) all match the last emit, 5a/5b would produce
@@ -945,9 +955,11 @@ while IFS= read -r club_id; do
       }
   ' "$TMP/store_${club_id}.json" > "$TMP/leaderboard_${club_id}.json"
 
-  cp "$TMP/leaderboard_${club_id}.json" "$SNAPSHOT_DIR/${STAMP}_${club_id}.json"
+  cp "$TMP/leaderboard_${club_id}.json" "$SNAPSHOT_DIR/${STAMP}_${club_id}.json" \
+    || die "club $club_id: could not write snapshot to $SNAPSHOT_DIR (disk full?)"
   cp "$TMP/leaderboard_${club_id}.json" "$WEB_DIR/leaderboard_${club_id}.json.tmp" \
-  && mv "$WEB_DIR/leaderboard_${club_id}.json.tmp" "$WEB_DIR/leaderboard_${club_id}.json"
+    && mv "$WEB_DIR/leaderboard_${club_id}.json.tmp" "$WEB_DIR/leaderboard_${club_id}.json" \
+    || die "club $club_id: could not write leaderboard_${club_id}.json (disk full?)"
 
   # Prune old snapshots for this club so daily runs don't fill flash.
   ls -1t "$SNAPSHOT_DIR"/*_${club_id}.json 2>/dev/null | tail -n +"$((KEEP_SNAPSHOTS + 1))" | while read -r f; do
@@ -997,7 +1009,8 @@ jq -s --arg generatedAt "$GENERATED_AT" --arg sport "$SPORT_LC" \
      scrapeMeta: $scrapeMeta,
      clubs: . }' \
   $clubdata_files > "$WEB_DIR/activities.json.tmp" \
-  && mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json"
+  || { rm -f "$WEB_DIR/activities.json.tmp"; die "building activities.json failed — keeping the previous file (see jq error above)"; }
+mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json" || die "could not install activities.json (disk full?)"
 
 log "wrote $WEB_DIR/activities.json and per-club leaderboard JSON (snapshot $STAMP)"
 

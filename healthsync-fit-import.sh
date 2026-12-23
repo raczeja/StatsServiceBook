@@ -298,7 +298,8 @@ if [ "${HEALTHSYNC_MODE:-full}" = "full" ]; then
             n=split($0,a,"\""); id=a[4]
             if(!drop[id]) print
         }' "$STORE" > "$TMP/store_absorbed.ndjson" \
-            && mv "$TMP/store_absorbed.ndjson" "$STORE"
+            && mv "$TMP/store_absorbed.ndjson" "$STORE" \
+            || log "WARNING: Magene: could not drop absorbed watch records from the store"
     fi
     if ls "$TMP"/magene_patch_*.json >/dev/null 2>&1; then
         _merged_count=0
@@ -312,7 +313,8 @@ if [ "${HEALTHSYNC_MODE:-full}" = "full" ]; then
             fi
             printf '%s\n' "$_mpl"
         done < "$STORE" > "$TMP/store_merged.ndjson" \
-            && mv "$TMP/store_merged.ndjson" "$STORE"
+            && mv "$TMP/store_merged.ndjson" "$STORE" \
+            || log "WARNING: Magene: could not merge dual-source rides into the store"
         [ "$_merged_count" -gt 0 ] && \
             log "Magene: merged $_merged_count dual-source ride(s) into store"
     fi

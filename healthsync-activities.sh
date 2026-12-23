@@ -247,6 +247,17 @@ drive_download() {
         -o "$dest"
 }
 
+# Like drive_download, but for files that ARE listed in Drive: a failure marks the
+# current activity (_dl_fail=1) so it is not stored half-empty — a stored id is never
+# re-imported, so a transient Drive error would otherwise leave zero distance / no
+# track forever. The activity is retried on the next run.
+drive_download_flag() {
+    if drive_download "$@" 2>/dev/null; then return 0; fi
+    _dl_fail=1
+    log "  WARNING: Drive download failed for ${3:-$1} — activity will be retried next run"
+    return 1
+}
+
 # --- 3. Process new activity files ------------------------------------------
 # Enumerate unique activity base names from all file extensions (CSV, TCX, GPX,
 # KML, FIT). CSV has precise summary data and is used when present; cycling
@@ -258,6 +269,7 @@ jq -r '.magene_id // empty' "$STORE" 2>/dev/null \
     || : > "$TMP/merged_magene_ids.txt"
 
 ADDED=0
+_hs_dl_fail=0
 
 # Strip any known extension, then keep names matching either HealthSync format:
 #   Old (type-first):  "WALKING 2026.06.22 20.01"
@@ -303,6 +315,7 @@ while IFS= read -r base; do
     fi
 
     log "new activity: $act_id"
+    _dl_fail=0
 
     # Date/time from filename (CSV may override with the exact recorded value)
     act_date="$(printf '%s' "$date_part" | tr '.' '-')"
@@ -315,7 +328,7 @@ while IFS= read -r base; do
     # Also check extensionless variant (some HealthSync versions omit .csv)
     [ -z "$csv_id" ] && csv_id="$(drive_file_id "$base")"
 
-    if [ -n "$csv_id" ] && drive_download "$csv_id" "$TMP/activity.csv" "${base}.csv" 2>/dev/null; then
+    if [ -n "$csv_id" ] && drive_download_flag "$csv_id" "$TMP/activity.csv" "${base}.csv"; then
         # Skip header row; columns: source_app,type,name,date,time,elapsed_s,active_s,dist_km
         # Strip \r so CRLF exports from the Android app don't leave a trailing \r on the
         # last field, which would break jq's tonumber on csv_dist_km.
@@ -352,7 +365,7 @@ while IFS= read -r base; do
     tcx_ref="null"
     avg_hr="null"; max_hr="null"; calories="null"; avg_watts_v="null"; kj_v="null"; avg_cad_v="null"
     tcx_id="$(drive_file_id "$tcx_name")"
-    if [ -n "$tcx_id" ] && drive_download "$tcx_id" "$TMP/activity.tcx" "$tcx_name" 2>/dev/null; then
+    if [ -n "$tcx_id" ] && drive_download_flag "$tcx_id" "$TMP/activity.tcx" "$tcx_name"; then
         cp "$TMP/activity.tcx" "$tcx_local"
         tcx_ref="\"gpx/$tcx_safe\""
         _v="$(grep -o 'AverageHeartRateBpm><Value>[0-9]*</Value>' \
@@ -432,7 +445,7 @@ while IFS= read -r base; do
     gpx_id="$(drive_file_id "$gpx_name")"
     if [ -z "$gpx_id" ]; then
         log "  gpx: no GPX file in Drive for $gpx_name"
-    elif drive_download "$gpx_id" "$gpx_local" "$gpx_name" 2>/dev/null; then
+    elif drive_download_flag "$gpx_id" "$gpx_local" "$gpx_name"; then
         gpx_ref="\"gpx/$gpx_safe\""
         elevation_gain="$(grep -o '<ele>[0-9.]*</ele>' "$gpx_local" \
             | tr -d '<el>/' \
@@ -461,6 +474,13 @@ while IFS= read -r base; do
         log "  gpx parsed: elev_gain=${elevation_gain}m max_speed=${max_speed_v}m/s cad=$avg_cad_v start=$act_start"
     else
         log "  gpx: download failed for $gpx_name"
+    fi
+
+    # A listed Drive file failed to download: do not store a half-empty record (its id
+    # would be "known" forever); skip so the next run retries the whole activity.
+    if [ "$_dl_fail" -eq 1 ]; then
+        _hs_dl_fail=$((_hs_dl_fail + 1))
+        continue
     fi
 
     case "$sport_type" in
@@ -537,6 +557,10 @@ while IFS= read -r base; do
     printf '%s\n' "$act_id" >> "$TMP/known_ids.txt"
     ADDED=$((ADDED + 1))
 done < "$TMP/activity_bases.txt"
+if [ "$_hs_dl_fail" -gt 0 ]; then
+    log "WARNING: $_hs_dl_fail activit$([ "$_hs_dl_fail" -eq 1 ] && printf y || printf ies) skipped: Google Drive download failed (will retry next run)"
+    _hs_sync_error="Drive download failed for $_hs_dl_fail activit$([ "$_hs_dl_fail" -eq 1 ] && printf y || printf ies); retrying next run"
+fi
 
 # --- 3a. Cycling watch index for Magene dual-source detection ----------------
 # One TSV row per non-merged cycling watch activity: id TAB start_epoch TAB end_epoch.
@@ -573,7 +597,8 @@ jq -sc 'map(select(.average_temp != null and .wind_speed != null) |
                       wc:.weathercode,  pr:.precipitation}}) |
     add // {}' "$STORE" > "$TMP/wc_from_store.json"
 jq -s '.[0] + .[1]' "$TMP/wc_from_store.json" "$WEATHER_CACHE" > "$WEATHER_CACHE.tmp" \
-    && mv "$WEATHER_CACHE.tmp" "$WEATHER_CACHE"
+    && mv "$WEATHER_CACHE.tmp" "$WEATHER_CACHE" \
+    || log "WARNING: weather: could not seed weather cache from the store"
 
 run_weather_backfill "$STORE" "$WEATHER_CACHE" "$TMP" "$DETAIL_DIR" "$WEB_DIR"
 
@@ -591,7 +616,8 @@ jq -c --slurpfile wc "$WEATHER_CACHE" '
          wind_dir:($c.wd//null), weathercode:($c.wc//null), precipitation:($c.pr//null)}
   else . end
 ' "$STORE" > "$TMP/store_weather.ndjson" \
-    && mv "$TMP/store_weather.ndjson" "$STORE"
+    && mv "$TMP/store_weather.ndjson" "$STORE" \
+    || log "WARNING: weather: could not apply cached weather to the store"
 if [ "${_rw_changed:-0}" -gt 0 ]; then
     log "weather: backfilled/upgraded ${_rw_changed} activities"
     ADDED=$((ADDED + _rw_changed))
@@ -608,7 +634,7 @@ while IFS="$_sep" read -r aid content; do
     printf '%s\n' "$content" > "$detail_file"
 done
 unset _sep
-log "detail files: $(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.json$' || echo 0) activities"
+log "detail files: $(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.json$' || true) activities"
 
 else
   log "import disabled (HEALTHSYNC_IMPORT_ENABLED=0) — re-rendering from existing store"
@@ -720,7 +746,8 @@ jq -s \
     ] | sort_by(.date) | reverse
   }
 ' "$STORE" > "$WEB_DIR/activities.json.tmp" \
-  && mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json"
+  || { rm -f "$WEB_DIR/activities.json.tmp"; die "building activities.json failed — keeping the previous file (see jq error above)"; }
+mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json" || die "could not install activities.json (disk full?)"
 
 log "wrote $WEB_DIR/activities.json ($TOTAL activities)"
 

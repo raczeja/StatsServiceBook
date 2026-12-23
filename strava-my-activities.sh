@@ -232,7 +232,15 @@ jq '[ .[] | {
 # Only trust deletion-pruning when the feed actually returned activities; an empty
 # feed is treated as "no information", never "everything was deleted".
 do_prune=0
+_prune_skip_why="empty feed"
 if [ "$PRUNE_DELETED" != "0" ] && [ "$TOTAL" -gt 0 ]; then do_prune=1; fi
+# A list page that failed normalization (scrape mode) is missing from the feed we
+# merged; without this guard its stored activities would look "deleted" and be
+# pruned together with their detail files.
+if [ "$do_prune" -eq 1 ] && [ "${_sc_norm_fail:-0}" -gt 0 ]; then
+  log "WARNING: $_sc_norm_fail feed page(s) failed normalization — skipping deletion pruning this run"
+  do_prune=0; _prune_skip_why="incomplete feed"
+fi
 
 jq -n \
   --slurpfile stored "$STORE" \
@@ -281,7 +289,7 @@ DELETED="$(jq '.deleted | length' "$TMP/merge.json")"
 mv "$TMP/store.new" "$STORE"
 TOTAL_STORED="$(wc -l < "$STORE" | tr -d ' ')"
 if [ "$do_prune" -eq 0 ] && [ "$PRUNE_DELETED" != "0" ]; then
-  log "store: +$ADDED new, ~$CHANGED updated, pruning skipped (empty feed), $TOTAL_STORED total"
+  log "store: +$ADDED new, ~$CHANGED updated, pruning skipped ($_prune_skip_why), $TOTAL_STORED total"
 else
   log "store: +$ADDED new, ~$CHANGED updated, -$DELETED removed, $TOTAL_STORED total"
 fi
@@ -442,7 +450,7 @@ TOTAL_STORED="$(wc -l < "$STORE" 2>/dev/null | tr -d ' ' || echo 0)"
 # when the full Strava detail is unavailable).  Section 3b will not overwrite
 # skip-listed activities; others get the full response on subsequent runs.
 mkdir -p "$DETAIL_DIR"
-_pre_minimal="$(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.minimal$' || echo 0)"
+_pre_minimal="$(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.minimal$' || true)"
 log "detail: checking minimal files from $TOTAL_STORED store records"
 jq -r 'select(.id != null) | [(.id | tostring), tojson] | @tsv' "$STORE" > "$TMP/minimal-records.tsv"
 while IFS="$(printf '\t')" read -r _mdid _mdrec; do
@@ -451,7 +459,7 @@ while IFS="$(printf '\t')" read -r _mdid _mdrec; do
   printf '%s\n' "$_mdrec" > "$DETAIL_DIR/$_mdid.json"
   touch "$DETAIL_DIR/$_mdid.minimal"
 done < "$TMP/minimal-records.tsv"
-_post_minimal="$(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.minimal$' || echo 0)"
+_post_minimal="$(ls -1 "$DETAIL_DIR" 2>/dev/null | grep -c '\.minimal$' || true)"
 [ "$_post_minimal" -gt "$_pre_minimal" ] && log "detail: minimal files now $_post_minimal"
 # If new minimal files were created, bump ADDED so the skip-render guard
 # triggers a re-emit of activities.json (pipe runs in subshell; use file counts).
@@ -909,6 +917,7 @@ else
   echo '{}' > "$TMP/enrich.json"
   echo '{}' > "$TMP/gps.json"
   printf '{}' > "$TMP/max-climbs.json"
+  printf '{}' > "$TMP/max-speeds.json"
   printf '{}' > "$TMP/hr-summary.json"
 fi
 
@@ -925,6 +934,10 @@ if ls "$DETAIL_DIR"/*.json >/dev/null 2>&1; then
 else
   echo '{}' > "$TMP/gears.json"
 fi
+
+# The weather cache is normally created by run_weather_backfill (§3b), which is skipped
+# when import is disabled; --slurpfile fails hard on a missing file.
+[ -f "$WEATHER_CACHE" ] || printf '{}' > "$WEATHER_CACHE"
 
 log "building activities.json..."
 jq -s --arg generatedAt "$GENERATED_AT" \
@@ -1000,7 +1013,8 @@ jq -s --arg generatedAt "$GENERATED_AT" \
     ] | sort_by(.date) | reverse
   }
 ' "$STORE" > "$WEB_DIR/activities.json.tmp" \
-  && mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json"
+  || { rm -f "$WEB_DIR/activities.json.tmp"; die "building activities.json failed — keeping the previous file (see jq error above)"; }
+mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json" || die "could not install activities.json (disk full?)"
 
 log "wrote $WEB_DIR/activities.json ($TOTAL_STORED activities)"
 

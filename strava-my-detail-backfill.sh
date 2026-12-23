@@ -486,7 +486,7 @@ if [ "$DETAIL_MAX_PER_RUN" -gt 0 ]; then
       [ "$DETAIL_SLEEP" -gt 0 ] && sleep "$DETAIL_SLEEP"
     done < "$GPX_PENDING"
     printf '%s' "$_gpx_still_pending" > "$GPX_PENDING"
-    _gpx_queue_left="$(grep -c . "$GPX_PENDING" 2>/dev/null || echo 0)"
+    _gpx_queue_left="$(grep -c . "$GPX_PENDING" 2>/dev/null || true)"
     [ "$_gpx_retried" -gt 0 ] && log "detail backfill: GPX retry: $_gpx_retried saved; $_gpx_queue_left remaining in queue"
     [ "$_gpx_retried" -eq 0 ] && [ "$_gpx_queue_left" -gt 0 ] && log "detail backfill: GPX retry: cap reached ($GPX_MAX_PER_RUN/run); $_gpx_queue_left remaining will continue on later runs"
   fi
