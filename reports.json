@@ -1,0 +1,171 @@
+{
+  "reports": [
+    {
+      "run_number": "507",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/51474124165",
+      "report_type": "Playwright",
+      "path": "run-507",
+      "created_at": "2026-12-24T00:38:47.576305+00:00"
+    },
+    {
+      "run_number": "505",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/51355037065",
+      "report_type": "Playwright",
+      "path": "run-505",
+      "created_at": "2026-12-23T14:28:09.019112+00:00"
+    },
+    {
+      "run_number": "503",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/51281891841",
+      "report_type": "Playwright",
+      "path": "run-503",
+      "created_at": "2026-12-23T08:06:02.423328+00:00"
+    },
+    {
+      "run_number": "501",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50823822530",
+      "report_type": "Playwright",
+      "path": "run-501",
+      "created_at": "2026-12-21T14:40:40.229022+00:00"
+    },
+    {
+      "run_number": "500",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50767995798",
+      "report_type": "Playwright",
+      "path": "run-500",
+      "created_at": "2026-12-21T09:21:11.700540+00:00"
+    },
+    {
+      "run_number": "499",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50767973102",
+      "report_type": "Playwright",
+      "path": "run-499",
+      "created_at": "2026-12-21T09:20:44.311890+00:00"
+    },
+    {
+      "run_number": "498",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50767044561",
+      "report_type": "Playwright",
+      "path": "run-498",
+      "created_at": "2026-12-21T09:15:49.955548+00:00"
+    },
+    {
+      "run_number": "497",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50764350989",
+      "report_type": "Playwright",
+      "path": "run-497",
+      "created_at": "2026-12-21T08:58:53.117238+00:00"
+    },
+    {
+      "run_number": "494",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50760287555",
+      "report_type": "Playwright",
+      "path": "run-494",
+      "created_at": "2026-12-21T08:33:13.117485+00:00"
+    },
+    {
+      "run_number": "493",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50759467156",
+      "report_type": "Playwright",
+      "path": "run-493",
+      "created_at": "2026-12-21T08:27:17.712630+00:00"
+    },
+    {
+      "run_number": "492",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50755737241",
+      "report_type": "Playwright",
+      "path": "run-492",
+      "created_at": "2026-12-21T08:02:48.417511+00:00"
+    },
+    {
+      "run_number": "491",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50754923722",
+      "report_type": "Playwright",
+      "path": "run-491",
+      "created_at": "2026-12-21T07:57:33.684811+00:00"
+    },
+    {
+      "run_number": "490",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50754850257",
+      "report_type": "Playwright",
+      "path": "run-490",
+      "created_at": "2026-12-21T07:57:04.657149+00:00"
+    },
+    {
+      "run_number": "488",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50748876273",
+      "report_type": "Playwright",
+      "path": "run-488",
+      "created_at": "2026-12-21T07:14:45.629902+00:00"
+    },
+    {
+      "run_number": "486",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50746666757",
+      "report_type": "Playwright",
+      "path": "run-486",
+      "created_at": "2026-12-21T06:58:52.898819+00:00"
+    },
+    {
+      "run_number": "484",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/50107322888",
+      "report_type": "Playwright",
+      "path": "run-484",
+      "created_at": "2026-12-17T17:01:49.491061+00:00"
+    },
+    {
+      "run_number": "483",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/49944057777",
+      "report_type": "Playwright",
+      "path": "run-483",
+      "created_at": "2026-12-17T00:47:54.991576+00:00"
+    },
+    {
+      "run_number": "381",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44141750666",
+      "report_type": "Playwright",
+      "path": "run-381"
+    },
+    {
+      "run_number": "380",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44104657512",
+      "report_type": "Playwright",
+      "path": "run-380"
+    },
+    {
+      "run_number": "379",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44093194033",
+      "report_type": "Playwright",
+      "path": "run-379"
+    },
+    {
+      "run_number": "378",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44087883521",
+      "report_type": "Playwright",
+      "path": "run-378"
+    },
+    {
+      "run_number": "377",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44083638342",
+      "report_type": "Playwright",
+      "path": "run-377"
+    },
+    {
+      "run_number": "376",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44080619184",
+      "report_type": "Playwright",
+      "path": "run-376"
+    },
+    {
+      "run_number": "375",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44077558664",
+      "report_type": "Playwright",
+      "path": "run-375"
+    },
+    {
+      "run_number": "374",
+      "run_url": "https://github.com/raczeja/StatsServiceBook/actions/runs/44061485074",
+      "report_type": "Playwright",
+      "path": "run-374"
+    }
+  ]
+}
