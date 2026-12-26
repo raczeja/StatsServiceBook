@@ -662,6 +662,9 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   .yr-sub{font-size:.8rem;font-weight:700;color:var(--text-2);margin:.8rem 0 .3rem}
   .yr-list{margin:0;padding:0;list-style:none;font-size:.85rem;display:grid;gap:.2rem}
   .yr-list li span{color:var(--text-3);font-size:.75rem}
+  .yr-more{font-size:.85rem;margin-top:.2rem}
+  .yr-more summary{cursor:pointer;color:var(--text-3);font-size:.75rem}
+  .yr-more[open] summary{margin-bottom:.2rem}
   .yr-chart{width:100%;height:auto;display:block}
   .yr-chart text{fill:var(--text-3);font-size:8px;text-anchor:middle}
   .yr-chart .yr-best-lbl{fill:var(--accent);font-weight:700}
@@ -815,7 +818,9 @@ function renderPodiumSummary(clubs,months){
 }
 var EVEREST_M=8849,EARTH_M=40075000;
 var CLUB_MILESTONES_KM=[1000,2500,5000,10000,25000,50000,100000,250000,500000];
-var ATH_MILESTONES_KM=[1000,2500,5000];
+var ATH_MILESTONES_KM={ride:[1000,2500,5000],run:[250,500,1000,2000]};
+var LONG_KM={ride:[50,100,150],run:[10,21,42]};
+var FASTEST_MIN_M={ride:20000,run:5000};
 var reviewYear=null;
 function pad2(n){return ("0"+n).slice(-2);}
 function fmtInt(n){return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g," ");}
@@ -857,7 +862,124 @@ function monthChampions(acts,year,n2p){
   return Object.keys(tally).map(function(k){return tally[k];})
     .sort(function(a,b){return b.wins-a.wins||personName(a).localeCompare(personName(b));});
 }
-function yearMilestones(acts,n2p){
+// "ride" / "run" for one activity; "" for other sports, null when unknown.
+function sportFamily(sport){
+  sport=String(sport||"").toLowerCase();
+  if(!sport)return null;
+  if(sport.indexOf("ride")>=0||sport.indexOf("cycl")>=0)return "ride";
+  if(sport.indexOf("run")>=0)return "run";
+  return "";
+}
+// Club family from the club's own sport, else whichever sport it logs more of.
+function clubFamily(club){
+  var own=sportFamily(club.sport);
+  if(own)return own;
+  var runs=0,rides=0;
+  club.activities.forEach(function(a){var f=sportFamily(a.sport_type);if(f==="run")runs++;else if(f==="ride")rides++;});
+  return runs>rides?"run":"ride";
+}
+function yearAthletes(acts,n2p){
+  var map={};
+  acts.forEach(function(a){
+    var key=athKey(a,n2p);
+    var r=map[key]||(map[key]={firstname:a.firstname||"",lastname:a.lastname||"",acts:[]});
+    r.lastname=pickLastname(r.lastname,a.lastname||"");
+    r.acts.push(a);
+  });
+  return Object.keys(map).map(function(k){return map[k];});
+}
+function byName(a,b){return personName(a).localeCompare(personName(b));}
+// Monday-based week number counted from the epoch, so consecutive weeks differ by 1.
+function weekNo(date){return Math.floor((Date.parse(date.slice(0,10)+"T00:00:00Z")/864e5+3)/7);}
+function weekStreaks(people){
+  return people.map(function(p){
+    var seen={},best=0,cur=0,prev=null;
+    p.acts.forEach(function(a){seen[weekNo(a.date)]=1;});
+    var weeks=Object.keys(seen).map(Number).sort(function(a,b){return a-b;});
+    weeks.forEach(function(w){cur=prev!==null&&w===prev+1?cur+1:1;prev=w;if(cur>best)best=cur;});
+    return {firstname:p.firstname,lastname:p.lastname,streak:best,weeks:weeks.length};
+  }).filter(function(p){return p.streak>1;})
+    .sort(function(a,b){return b.streak-a.streak||b.weeks-a.weeks||byName(a,b);}).slice(0,5);
+}
+function longDistances(people,family){
+  return people.map(function(p){
+    return {firstname:p.firstname,lastname:p.lastname,counts:LONG_KM[family].map(function(km){
+      return p.acts.filter(function(a){
+        var f=sportFamily(a.sport_type);
+        return (f===null||f===family)&&(Number(a.distance)||0)>=km*1000;
+      }).length;
+    })};
+  }).filter(function(p){return p.counts[0]>0;})
+    .sort(function(a,b){return b.counts[0]-a.counts[0]||b.counts[1]-a.counts[1]||b.counts[2]-a.counts[2]||byName(a,b);}).slice(0,5);
+}
+function bestMonths(people){
+  return people.map(function(p){
+    var t=yearMonthTotals(p.acts),m=t.indexOf(Math.max.apply(null,t));
+    return {firstname:p.firstname,lastname:p.lastname,month:m,distance:t[m]};
+  }).filter(function(p){return p.distance>0;})
+    .sort(function(a,b){return b.distance-a.distance||byName(a,b);});
+}
+// Same calendar window in both years. The first day of a club's history is left
+// out: the initial import stamps older activities with that date. Returns null
+// when the previous year has nothing to compare with.
+function yearComparison(club,year,now){
+  var prev=String(year-1),first="";
+  club.activities.forEach(function(a){if(a.date&&(!first||a.date<first))first=a.date;});
+  if(!first||first.slice(0,4)>prev)return null;
+  var from="01-01",to="12-31";
+  if(first.slice(0,4)===prev){
+    var next=new Date(Date.parse(first.slice(0,10)+"T00:00:00Z")+864e5).toISOString();
+    if(next.slice(0,4)!==prev)return null;
+    from=next.slice(5,10);
+  }
+  if(now.getFullYear()===+year)to=pad2(now.getMonth()+1)+"-"+pad2(now.getDate());
+  if(from>to)return null;
+  function sum(y){
+    var r={distance:0,time:0,count:0,athletes:0},ath={};
+    club.activities.forEach(function(a){
+      if(!a.date||a.date.slice(0,4)!==y)return;
+      var md=a.date.slice(5,10);
+      if(md<from||md>to)return;
+      r.distance+=Number(a.distance)||0;r.time+=Number(a.moving_time)||0;r.count++;ath[athKey(a,club.n2p)]=1;
+    });
+    r.athletes=Object.keys(ath).length;
+    return r;
+  }
+  var before=sum(prev);
+  return before.count?{prev:prev,from:from,to:to,before:before,current:sum(String(year))}:null;
+}
+function renderComparison(cmp){
+  if(!cmp)return '';
+  function row(label,cur,old,unit){
+    if(!cur&&!old)return '';
+    var pct=old?Math.round((cur-old)/old*100):null;
+    return '<li><strong>'+label+'</strong> '+fmtInt(cur)+unit+' <span>vs '+fmtInt(old)+unit+
+      (pct===null?'':' &middot; '+(pct>0?'+':'')+pct+'%')+'</span></li>';
+  }
+  return '<div class="yr-sub">Compared with '+esc(cmp.prev)+' &middot; '+fmtDay(cmp.prev+"-"+cmp.from)+' &ndash; '+fmtDay(cmp.prev+"-"+cmp.to)+'</div><ul class="yr-list yr-compare">'+
+    row('Distance',cmp.current.distance/1000,cmp.before.distance/1000,' km')+
+    row('Activities',cmp.current.count,cmp.before.count,'')+
+    row('Moving time',cmp.current.time/3600,cmp.before.time/3600,' h')+
+    row('Athletes',cmp.current.athletes,cmp.before.athletes,'')+'</ul>';
+}
+function renderAthleteStats(acts,n2p,family){
+  var people=yearAthletes(acts,n2p),html='';
+  var streaks=weekStreaks(people);
+  if(streaks.length)html+='<div class="yr-sub">Consistency</div><ul class="yr-list yr-streaks">'+streaks.map(function(p){
+    return '<li>&#128293; '+esc(personName(p))+' &mdash; '+p.streak+' weeks in a row <span>'+p.weeks+' active weeks</span></li>';
+  }).join("")+'</ul>';
+  var longs=longDistances(people,family);
+  if(longs.length)html+='<div class="yr-sub">Long '+(family==="run"?'runs':'rides')+'</div><ul class="yr-list yr-long">'+longs.map(function(p){
+    return '<li>&#128207; '+esc(personName(p))+' &mdash; '+LONG_KM[family].map(function(km,i){return p.counts[i]?p.counts[i]+'&times; '+km+'+ km':'';}).filter(Boolean).join(" &middot; ")+'</li>';
+  }).join("")+'</ul>';
+  var best=bestMonths(people);
+  function bestLi(p){return '<li>&#128197; '+esc(personName(p))+' &mdash; '+fmtKm0(p.distance)+' km <span>'+MONTHS[p.month].slice(0,3)+'</span></li>';}
+  if(best.length)html+='<div class="yr-sub">Best month per athlete</div><ul class="yr-list yr-best">'+best.slice(0,8).map(bestLi).join("")+'</ul>'+
+    (best.length>8?'<details class="yr-more"><summary>+'+(best.length-8)+' more</summary><ul class="yr-list">'+best.slice(8).map(bestLi).join("")+'</ul></details>':'');
+  return html;
+}
+function yearMilestones(acts,n2p,family){
+  var athKm=ATH_MILESTONES_KM[family];
   var sorted=acts.slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
   var club=0,clubHit={},ath={},names={};
   sorted.forEach(function(a){
@@ -866,7 +988,7 @@ function yearMilestones(acts,n2p){
     CLUB_MILESTONES_KM.forEach(function(t){if(!clubHit[t]&&club>=t*1000)clubHit[t]=a.date;});
     var r=ath[key]||(ath[key]={total:0,hit:{}});
     r.total+=d;
-    ATH_MILESTONES_KM.forEach(function(t){if(!r.hit[t]&&r.total>=t*1000)r.hit[t]=a.date;});
+    athKm.forEach(function(t){if(!r.hit[t]&&r.total>=t*1000)r.hit[t]=a.date;});
     var n=names[key]||(names[key]={firstname:a.firstname||"",lastname:a.lastname||""});
     n.lastname=pickLastname(n.lastname,a.lastname||"");
   });
@@ -875,21 +997,24 @@ function yearMilestones(acts,n2p){
   CLUB_MILESTONES_KM.some(function(t){if(!clubHit[t]){next={km:t,left:t*1000-club};return true;}return false;});
   var athList=[];
   Object.keys(ath).forEach(function(k){
-    for(var i=ATH_MILESTONES_KM.length-1;i>=0;i--){
-      var t=ATH_MILESTONES_KM[i];
+    for(var i=athKm.length-1;i>=0;i--){
+      var t=athKm[i];
       if(ath[k].hit[t]){athList.push({name:personName(names[k]),km:t,date:ath[k].hit[t]});break;}
     }
   });
   athList.sort(function(a,b){return b.km-a.km||String(a.date).localeCompare(String(b.date));});
   return {club:clubList,next:next,athletes:athList};
 }
-function yearRecords(acts){
+function yearRecords(acts,family){
   var longest=null,fastest=null,climb=null,fastSpd=0;
   acts.forEach(function(a){
     var d=Number(a.distance)||0,t=Number(a.moving_time)||0,e=Number(a.total_elevation_gain)||0;
     if(d>(longest?longest.distance:0))longest=a;
     if(e>(climb?climb.total_elevation_gain:0))climb=a;
-    if(t>0&&d>1000){var s=d/t*3.6;if(s>fastSpd){fastSpd=s;fastest=a;}}
+    // Minimum distance keeps short sprints out: 20 km for rides, 5 km for other sports.
+    var f=sportFamily(a.sport_type);
+    if(f===null)f=family;
+    if(t>0&&d>=(f==="ride"?FASTEST_MIN_M.ride:FASTEST_MIN_M.run)){var s=d/t*3.6;if(s>fastSpd){fastSpd=s;fastest=a;}}
   });
   return {longest:longest,fastest:fastest,fastSpd:fastSpd,climb:climb};
 }
@@ -897,37 +1022,39 @@ function recordLi(icon,label,a,val){
   if(!a)return '';
   return '<li>'+icon+' <strong>'+label+'</strong> '+esc(personName(a))+' &mdash; '+val+' <span>'+esc(fmtDay(a.date))+(a.sport_type?' · '+esc(a.sport_type):'')+'</span></li>';
 }
-function renderYearReview(clubs,year){
+function renderYearReview(clubs,year,now){
   var years=reviewYears(clubs);
   if(!years.length)return '';
   var opts=years.map(function(y){return '<option value="'+y+'"'+(y===String(year)?' selected':'')+'>'+y+'</option>';}).join("");
   var html='<div class="podium-section"><div class="yr-head"><h2 id="yr-heading">Year in review</h2>'+
     '<select id="yr-select" aria-label="Year">'+opts+'</select></div>'+
-    '<p class="yr-note">Season totals, month champions, milestones and single-activity records for the selected year.</p><div class="yr-grid">';
+    '<p class="yr-note">Season totals, month champions, consistency, long distances, milestones and single-activity records for the selected year. Fastest counts rides from 20 km and other activities from 5 km.</p><div class="yr-grid">';
   clubs.forEach(function(club){
     var acts=club.activities.filter(function(a){return a.date&&a.date.slice(0,4)===String(year);});
     html+='<section class="yr-card" aria-label="'+esc(club.title)+' year in review"><h3 class="yr-club">'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
     if(!acts.length){html+='<div class="empty">No activities in '+esc(year)+'.</div></section>';return;}
-    var dist=0,elev=0;
+    var dist=0,elev=0,family=clubFamily(club);
     acts.forEach(function(a){dist+=Number(a.distance)||0;elev+=Number(a.total_elevation_gain)||0;});
     var earth=dist/EARTH_M*100;
     html+='<div class="yr-tiles">'+
       '<div class="yr-tile"><b>'+fmtKm0(dist)+' km</b><span>'+earth.toFixed(1)+'% of Earth&rsquo;s circumference</span></div>'+
       '<div class="yr-tile"><b>'+fmtInt(elev)+' m</b><span>'+(elev/EVEREST_M).toFixed(1)+'&times; Mount Everest</span></div></div>';
     html+='<div class="yr-sub">Distance per month</div>'+monthChartSvg(yearMonthTotals(acts),year);
+    html+=renderComparison(yearComparison(club,year,now));
     var champs=monthChampions(acts,year,club.n2p);
     html+='<div class="yr-sub">Month champions</div>';
     html+=champs.length?'<ul class="yr-list">'+champs.map(function(c){
       return '<li>&#127942; '+esc(personName(c))+' &mdash; '+c.wins+' '+(c.wins===1?'month':'months')+' <span>'+esc(c.months.join(", "))+'</span></li>';
     }).join("")+'</ul>':'<div class="empty">&mdash;</div>';
-    var ms=yearMilestones(acts,club.n2p);
+    html+=renderAthleteStats(acts,club.n2p,family);
+    var ms=yearMilestones(acts,club.n2p,family);
     html+='<div class="yr-sub">Milestones</div><ul class="yr-list">';
     ms.club.slice(-3).forEach(function(m){html+='<li>&#127937; Club passed '+fmtInt(m.km)+' km <span>'+esc(fmtDay(m.date))+'</span></li>';});
     if(ms.next)html+='<li>&#127919; '+fmtKm0(ms.next.left)+' km to '+fmtInt(ms.next.km)+' km</li>';
     ms.athletes.slice(0,8).forEach(function(m){html+='<li>&#127941; '+esc(m.name)+' reached '+fmtInt(m.km)+' km <span>'+esc(fmtDay(m.date))+'</span></li>';});
     if(ms.athletes.length>8)html+='<li><span>+'+(ms.athletes.length-8)+' more</span></li>';
     html+='</ul>';
-    var rec=yearRecords(acts);
+    var rec=yearRecords(acts,family);
     html+='<div class="yr-sub">Hall of fame</div><ul class="yr-list">'+
       recordLi('&#128207;','Longest',rec.longest,fmtKm(rec.longest&&rec.longest.distance)+' km')+
       recordLi('&#9889;','Fastest',rec.fastest,rec.fastSpd.toFixed(1)+' km/h')+
@@ -956,7 +1083,7 @@ function render(now){
   podiumSummary.innerHTML=renderPodiumSummary(clubData,months);
   var yrs=reviewYears(clubData);
   if(yrs.indexOf(String(reviewYear))<0)reviewYear=yrs[0]||null;
-  yearReview.innerHTML=reviewYear?renderYearReview(clubData,reviewYear):'';
+  yearReview.innerHTML=reviewYear?renderYearReview(clubData,reviewYear,now||new Date()):'';
   var yrSel=document.getElementById("yr-select");
   if(yrSel)yrSel.onchange=function(){reviewYear=yrSel.value;render(now);};
   var html='<div class="table-wrap"><table class="monthly-table"><thead><tr><th>Month</th>';

@@ -28,7 +28,7 @@ if [ -f "$WEB_DIR/activities.json" ]; then
   # The clean copy is written beside the cache so the final mv is an atomic rename
   # (TMP is tmpfs; the cache lives on persistent storage).
   if [ -s "$_hm_cache" ] \
-    && [ "$(grep -c . "$_hm_cache" 2>/dev/null || true)" != "$(grep -c '^{"k":"[^"]*","p":[.*]}$' "$_hm_cache" 2>/dev/null || true)" ]; then
+    && [ "$(grep -c . "$_hm_cache" 2>/dev/null || true)" != "$(grep -c '^{"k":"[^"]*","p":\[.*\]}$' "$_hm_cache" 2>/dev/null || true)" ]; then
     if jq -Rrc 'fromjson? | select(type == "object" and (.k | type == "string") and (.p | type == "array"))' \
       "$_hm_cache" > "$_hm_cache.clean" 2>/dev/null; then
       _hm_cache_rows="$(grep -c . "$_hm_cache" 2>/dev/null || true)"
@@ -54,20 +54,38 @@ if [ -f "$WEB_DIR/activities.json" ]; then
   _hm_details="${DETAIL_DIR:-$WEB_DIR/details}"
   if [ -d "$_hm_details" ] && ls "$_hm_details"/*.json >/dev/null 2>&1; then
     # Streamed (reduce over inputs): only the id→polyline map is kept in RAM, never all
-    # detail files at once. If one file is corrupt jq aborts, so fall back to a per-file
-    # pass that skips just the bad file instead of losing every route.
+    # detail files at once. If one file is corrupt jq aborts, so fall back to batches of 50:
+    # only a batch that fails is re-read file by file (one jq per file is slow on the
+    # router), and the bad files are skipped and named in the log.
     _hm_pl_filter='select(.id != null) | {(.id | tostring):
       (if ((.map.summary_polyline // "") | length) > 0 then .map.summary_polyline else (.map.polyline // "") end)}'
     if ! jq -n "reduce (inputs | $_hm_pl_filter) as \$o ({}; . + \$o)" \
         "$_hm_details"/*.json > "$TMP/hm_polylines.json" 2>/dev/null; then
       : > "$TMP/hm_polylines.ndjson"
-      for _hm_df in "$_hm_details"/*.json; do
-        jq -c "$_hm_pl_filter" "$_hm_df" >> "$TMP/hm_polylines.ndjson" 2>/dev/null || true
-      done
+      : > "$TMP/hm_bad.txt"
+      # Detail names are <id>.json (no whitespace), so plain xargs is safe.
+      # shellcheck disable=SC2016
+      ( cd "$_hm_details" && printf '%s\n' *.json | xargs -n 50 sh -c '
+          f="$1"; t="$2"; shift 2
+          if jq -c "$f" "$@" > "$t/hm_part" 2>/dev/null; then
+            cat "$t/hm_part" >> "$t/hm_polylines.ndjson"
+          else
+            for d in "$@"; do
+              if jq -c "$f" "$d" > "$t/hm_part" 2>/dev/null; then
+                cat "$t/hm_part" >> "$t/hm_polylines.ndjson"
+              else
+                printf "%s\n" "$d" >> "$t/hm_bad.txt"
+              fi
+            done
+          fi' sh "$_hm_pl_filter" "$TMP" ) || true
+      _hm_bad_n="$(grep -c . "$TMP/hm_bad.txt" 2>/dev/null || true)"
+      if [ "${_hm_bad_n:-0}" -gt 0 ]; then
+        log "WARNING: heatmap: skipped $_hm_bad_n corrupt detail file(s) in $_hm_details: $(head -n 5 "$TMP/hm_bad.txt" | tr '\n' ' ')"
+      fi
       jq -s 'add // {}' "$TMP/hm_polylines.ndjson" > "$TMP/hm_polylines.json" 2>/dev/null \
         || printf '{}' > "$TMP/hm_polylines.json"
     fi
-    unset _hm_pl_filter _hm_df
+    unset _hm_pl_filter _hm_bad_n
   else
     printf '{}' > "$TMP/hm_polylines.json"
   fi

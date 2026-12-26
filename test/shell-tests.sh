@@ -2865,6 +2865,64 @@ assert_eq "yearly-email-podium" "sixth-place-omitted" "$(printf '%s' "$_yearly_e
 assert_eq "yearly-email-podium" "corrupt-polish-name-repaired" "$(printf '%s' "$_yearly_email" | grep -q 'Adrian &#379;uk' && printf 1 || printf 0)" "1"
 assert_eq "yearly-email-podium" "utf8-transfer-encoding-declared" "$(printf '%s' "$_yearly_email" | grep -q 'Content-Transfer-Encoding: 8bit' && printf 1 || printf 0)" "1"
 
+# ── yearly-email-athlete-stats ────────────────────────────────────────────────
+# Previous-year comparison, week streaks, long distances, best months, sport
+# milestones and the minimum distance for "Fastest". The same data set is used by
+# the "club-year-review-stats" suite in club-dashboard.spec.mjs, so the page and
+# the email are held to the same numbers.
+S="yearly-email-athlete-stats"
+printf '%s\n' \
+    '{"firstSeen":"2024-06-10","firstname":"Import","lastname":"Day","distance":99000,"moving_time":36000,"sport_type":"Run"}' \
+    '{"firstSeen":"2024-07-01","firstname":"Ada","lastname":"A","distance":10000,"moving_time":3600,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-03-01","firstname":"Ada","lastname":"A","distance":20000,"moving_time":7200,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-06","firstname":"Ada","lastname":"A","distance":10000,"moving_time":3600,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-07T06:00:00Z","firstname":"Ada","lastname":"A","distance":21100,"moving_time":7200,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-14","firstname":"Ada","lastname":"A","distance":5000,"moving_time":1200,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-07","firstname":"Bea","lastname":"B","distance":1500,"moving_time":300,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-13","firstname":"Bea","lastname":"B","distance":42200,"moving_time":15000,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-08-01","firstname":"Cy","lastname":"C","distance":260000,"moving_time":100000,"sport_type":"Run"}' \
+    > "$_qtr_state/activities_101.ndjson"
+printf '%s\n' \
+    '{"firstSeen":"2025-07-01","firstname":"Dee","lastname":"D","distance":60000,"moving_time":7200,"sport_type":"Ride"}' \
+    '{"firstSeen":"2025-07-02","firstname":"Dee","lastname":"D","distance":10000,"moving_time":900,"sport_type":"Ride"}' \
+    '{"firstSeen":"2025-07-04","firstname":"Dee","lastname":"D","distance":55000,"moving_time":20000,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-08-01","firstname":"Eli","lastname":"E","distance":300000,"moving_time":40000,"sport_type":"Ride"}' \
+    > "$_qtr_state/activities_202.ndjson"
+for _yas_year in 2025 2024; do
+    STRAVA_CONFIG="$_qtr_email_dir/config" \
+    STRAVA_EMAIL_TEST_YEAR="$_yas_year" \
+    STRAVA_EMAIL_CAPTURE="$_qtr_email_dir/stats-$_yas_year.eml" \
+    PATH="$_qtr_fakebin:$PATH" \
+        sh "$_qtr_email_dir/strava-email-yearly" > "$_qtr_email_dir/stats-$_yas_year.log" 2>&1
+done
+# Plain text of the message: tags dropped, one line, so assertions ignore styling.
+_yas_text() { tr -d '\n' < "$1" | sed 's/<[^>]*>/|/g; s/||*/|/g'; }
+_yas_25="$(_yas_text "$_qtr_email_dir/stats-2025.eml")"
+_yas_24="$(_yas_text "$_qtr_email_dir/stats-2024.eml")"
+_yas_run="${_yas_25%%Cycle Club*}"
+_yas_ride="${_yas_25#*Cycle Club}"
+_yas_has() { case "$1" in *"$2"*) printf yes ;; *) printf no ;; esac; }
+
+assert_eq "$S" "no-jq-warnings" "$(cat "$_qtr_email_dir"/stats-*.log | grep -c 'jq failed')" "0"
+assert_eq "$S" "no-line-over-998-chars" "$(awk 'length($0) > 998' "$_qtr_email_dir/stats-2025.eml" | wc -l | tr -d ' ')" "0"
+assert_eq "$S" "compare-window-skips-import-day" "$(_yas_has "$_yas_run" 'Compared with 2024 &middot; 11 Jun &ndash; 31 Dec')" "yes"
+assert_eq "$S" "compare-distance-same-window" "$(_yas_has "$_yas_run" 'Distance |340 km|vs 10 km &middot; +3298%')" "yes"
+assert_eq "$S" "compare-activities" "$(_yas_has "$_yas_run" 'Activities |6|vs 1 &middot; +500%')" "yes"
+assert_eq "$S" "compare-moving-time" "$(_yas_has "$_yas_run" 'Moving time |35 h|vs 1 h &middot; +3436%')" "yes"
+assert_eq "$S" "compare-athletes" "$(_yas_has "$_yas_run" 'Athletes |3|vs 1 &middot; +200%')" "yes"
+assert_eq "$S" "compare-hidden-without-previous-year" "$(_yas_has "$_yas_ride" 'Compared with')" "no"
+assert_eq "$S" "compare-hidden-for-first-year" "$(_yas_has "$_yas_24" 'Compared with')" "no"
+assert_eq "$S" "streak-uses-monday-weeks" "$(_yas_has "$_yas_run" 'Ada A |4 active weeks|3 weeks in a row')" "yes"
+assert_eq "$S" "streak-omits-single-week" "$(_yas_has "$_yas_run" 'Bea B |1 active weeks')" "no"
+assert_eq "$S" "streak-hidden-when-nobody-has-one" "$(_yas_has "$_yas_ride" 'Consistency')" "no"
+assert_eq "$S" "long-runs-thresholds" "$(_yas_has "$_yas_run" 'Long runs|&#128207; Ada A|3&times; 10+ km &middot; 1&times; 21+ km|&#128207; Bea B|1&times; 10+ km &middot; 1&times; 21+ km &middot; 1&times; 42+ km|')" "yes"
+assert_eq "$S" "long-rides-ignore-other-sports" "$(_yas_has "$_yas_ride" 'Dee D|1&times; 50+ km|')" "yes"
+assert_eq "$S" "best-month-ranked" "$(_yas_has "$_yas_run" 'Best month per athlete|&#128197; Cy C |Aug|260 km|&#128197; Bea B |Jul|44 km|&#128197; Ada A |Jul|36 km|')" "yes"
+assert_eq "$S" "milestone-run-club" "$(_yas_has "$_yas_run" 'Cy C reached |250 km')" "yes"
+assert_eq "$S" "milestone-ride-club-keeps-1000" "$(_yas_has "$_yas_ride" 'reached |')" "no"
+assert_eq "$S" "fastest-run-min-5km" "$(_yas_has "$_yas_run" 'Fastest Single|15 km/h|Ada A')" "yes"
+assert_eq "$S" "fastest-ride-min-20km" "$(_yas_has "$_yas_ride" 'Fastest Single|30 km/h|Dee D')" "yes"
+
 # ── club-virtual-ride-filter ──────────────────────────────────────────────────
 # A Ride sport filter includes Strava's distinct VirtualRide type, but a
 # VirtualRide filter remains specific to virtual activities.
@@ -3390,6 +3448,59 @@ printf '%s\n' '{"message":"Authorization Error"}' > "$_sfg_dir/page.json"
 ) || true
 assert_eq "$S" "api-non-array-page-dies" "$([ -f "$_sfg_dir/died" ] && printf yes || printf no)" "yes"
 assert_eq "$S" "api-non-array-page-appends-nothing" "$(grep -c . "$_sfg_dir/all.ndjson" || true)" "0"
+# Runtime: an unrecognised scrape page mid-feed is an incomplete feed, not its end.
+_sfs_dir="$TMP/sfg-scrape"; rm -rf "$_sfs_dir"; mkdir -p "$_sfs_dir"
+jq -nc '[range(20)|{id:(1000+.),start_date_local:"2026-12-01",name:"x",moving_time:10,distance:1}]' > "$_sfs_dir/p1"
+_sfs_run() { (
+    curl_retry() { for _a in "$@"; do _o="$_a"; done; cp "$_sfs_dir/p$page" "$_o"; }
+    log() { :; }
+    die() { exit 1; }
+    TMP="$_sfs_dir"; STATE_DIR="$_sfs_dir"; MAX_PAGES=5; page=1; reached_end=0; _sc_norm_fail=0
+    : > "$TMP/all.ndjson"
+    . /usr/bin/strava-my-feed-scrape.sh
+    printf '%s/%s/%s' "$(grep -c . "$TMP/all.ndjson")" "$reached_end" "$_sc_norm_fail"
+); }
+printf '%s\n' '{"error":"temporarily unavailable"}' > "$_sfs_dir/p2"
+assert_eq "$S" "scrape-junk-page-is-incomplete-feed" "$(_sfs_run)" "20/0/1"
+printf '[]\n' > "$_sfs_dir/p2"
+assert_eq "$S" "scrape-empty-page-is-end-of-feed" "$(_sfs_run)" "20/1/0"
+
+# End-to-end HealthSync (local mode; fake cp fails for every CSV): retry on the first
+# days, then store from the TCX. With no usable data at all, keep retrying.
+_sfh="$TMP/sfg-hs"; rm -rf "$_sfh"
+mkdir -p "$_sfh/drive" "$_sfh/bin" "$_sfh/state" "$_sfh/web" "$_sfh/cgi" "$_sfh/tmp"
+printf 'h\n' > "$_sfh/drive/WALKING 2026.06.22 20.01.csv"
+printf '%s\n' '<TotalTimeSeconds>600</TotalTimeSeconds><DistanceMeters>1000</DistanceMeters>' > "$_sfh/drive/WALKING 2026.06.22 20.01.tcx"
+printf 'h\n' > "$_sfh/drive/WALKING 2026.06.23 20.01.csv"
+printf '#!/bin/sh\ncase "$1" in *.csv) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$_sfh/bin/cp"
+printf '#!/bin/sh\nexit 22\n' > "$_sfh/bin/curl"
+chmod +x "$_sfh/bin/cp" "$_sfh/bin/curl"
+cat > "$_sfh/conf" <<EOF
+GOOGLE_CLIENT_ID="x"
+GOOGLE_CLIENT_SECRET="x"
+GOOGLE_REFRESH_TOKEN="x"
+DRIVE_FOLDER_ID="x"
+LOCAL_DRIVE_DIR="$_sfh/drive"
+HEALTHSYNC_STATE_DIR="$_sfh/state"
+HEALTHSYNC_WEB_DIR="$_sfh/web"
+HEALTHSYNC_CGI_DIR="$_sfh/cgi"
+EOF
+_sfh_run() {
+    PATH="$_sfh/bin:$PATH" TMPDIR="$_sfh/tmp" HEALTHSYNC_CONFIG="$_sfh/conf" \
+        sh /usr/bin/healthsync-activities > "$_sfh/out.txt" 2>&1 || true
+}
+_sfh_run; _sfh_run
+assert_eq "$S" "healthsync-failed-download-not-stored-yet" "$(grep -c . "$_sfh/state/activities.ndjson" || true)" "0"
+assert_eq "$S" "healthsync-failure-counted-once-per-day" \
+    "$(grep -c '^2026-06-22-20-01-walking ' "$_sfh/state/drive-download-failures.txt" || true)" "1"
+for _d in 2026-06-24 2026-06-25; do
+    printf '2026-06-22-20-01-walking %s\n2026-06-23-20-01-walking %s\n' "$_d" "$_d" >> "$_sfh/state/drive-download-failures.txt"
+done
+_sfh_run
+assert_eq "$S" "healthsync-stores-from-tcx-after-3-days" \
+    "$(jq -r '"\(.id) \(.distance) \(.moving_time)"' "$_sfh/state/activities.ndjson")" "2026-06-22-20-01-walking 1000 600"
+assert_eq "$S" "healthsync-failure-log-cleared-after-store" \
+    "$(cut -d' ' -f1 "$_sfh/state/drive-download-failures.txt" | sort -u)" "2026-06-23-20-01-walking"
 # Static: patterns that made failures invisible must not come back.
 for _sfg_f in strava-my-activities strava-my-detail-backfill healthsync-activities strava-leaderboard; do
     _sfg_p="/usr/bin/$_sfg_f"; [ -f "$_sfg_p" ] || _sfg_p="/usr/bin/$_sfg_f.sh"
@@ -3816,6 +3927,37 @@ S="heatmap-skip-and-corrupt-detail"
     _hsk_run tmp2
     assert_eq "$S" "unchanged-input-skips-assembly-despite-new-TMP" \
         "$(grep -c 'heatmap.json up-to-date' "$_hsk_td/log.txt" || true)" "1"
+    assert_eq "$S" "corrupt-detail-named-in-log-each-run" \
+        "$(grep -c 'WARNING: heatmap: skipped 1 corrupt detail file(s).*: 43\.json' "$_hsk_td/log.txt" || true)" "2"
+
+    # A healthy, non-empty cache must not be reported as malformed or rewritten.
+    printf '<trkpt lat="50.1" lon="19.2"></trkpt>\n' > "$_hsk_td/web/gpx/42.gpx"
+    _hsk_run tmp1; _hsk_ino="$(ls -i "$_hsk_td/state/heatmap-cache.ndjson")"; _hsk_run tmp2
+    assert_eq "$S" "healthy-cache-has-one-row" "$(grep -c . "$_hsk_td/state/heatmap-cache.ndjson")" "1"
+    assert_eq "$S" "healthy-cache-not-reported-malformed" \
+        "$(grep -c 'malformed records' "$_hsk_td/log.txt" || true)" "0"
+    assert_eq "$S" "healthy-cache-not-rewritten" "$(ls -i "$_hsk_td/state/heatmap-cache.ndjson")" "$_hsk_ino"
+
+    # 120 good files + 1 corrupt: all routes survive, and only the failing batch of 50
+    # is re-read one by one (1 full pass + 3 batches + 50 singles, not one jq per file).
+    _hsb_td="$TMP/heatmap_batch"
+    rm -rf "$_hsb_td"; mkdir -p "$_hsb_td/web/gpx" "$_hsb_td/web/details" "$_hsb_td/state" "$_hsb_td/tmp" "$_hsb_td/bin"
+    _hsb_i=1000
+    while [ "$_hsb_i" -lt 1120 ]; do
+        printf '{"id":%s,"map":{"polyline":"abc"}}\n' "$_hsb_i" > "$_hsb_td/web/details/$_hsb_i.json"
+        _hsb_i=$((_hsb_i + 1))
+    done
+    printf '%s' '{"id":1120,"map":{"poly' > "$_hsb_td/web/details/1120.json"
+    jq -nc '{activities:[range(1000;1121)|{id:.,date:"2026-12-01",sport_type:"Ride"}]}' > "$_hsb_td/web/activities.json"
+    printf '#!/bin/sh\necho x >> "%s/jq-calls"\nexec "%s" "$@"\n' "$_hsb_td" "$(command -v jq)" > "$_hsb_td/bin/jq"
+    chmod +x "$_hsb_td/bin/jq"
+    ( PATH="$_hsb_td/bin:$PATH"; export PATH
+        WEB_DIR="$_hsb_td/web" DETAIL_DIR="$_hsb_td/web/details" STATE_DIR="$_hsb_td/state" TMP="$_hsb_td/tmp"
+        log() { printf '%s\n' "$*" >> "$_hsb_td/log.txt"; }
+        . /usr/bin/strava-my-html-heatmap.sh >/dev/null 2>&1 )
+    assert_eq "$S" "batched-fallback-keeps-all-good-routes" "$(jq 'length' "$_hsb_td/web/heatmap.json")" "120"
+    assert_eq "$S" "batched-fallback-avoids-jq-per-file" \
+        "$([ "$(grep -c . "$_hsb_td/jq-calls")" -lt 80 ] && printf yes || printf no)" "yes"
 }
 
 # ── heatmap-assembly-error ──────────────────────────────────────────────────

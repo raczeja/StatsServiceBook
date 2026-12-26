@@ -56,7 +56,9 @@ while [ "$page" -le "$MAX_PAGES" ]; do
     if [ ! -s "$TMP/sc_acts.ndjson" ]; then
       _sc_raw_sample="$(head -c 300 "$TMP/sc_page.raw" | tr '\n\r' '  ')"
       log "  LAYOUT CHANGE DETECTED: page $page — not JSON and no activity IDs found in HTML; response starts: ${_sc_raw_sample}; Strava may have changed the /athlete/training_activities endpoint"
-      reached_end=1; break
+      # Not a natural end of feed: leave reached_end=0 and flag the feed as incomplete,
+      # otherwise section 3 would prune every activity missing from the pages read so far.
+      _sc_norm_fail=$((_sc_norm_fail+1)); break
     fi
     log "  page $page: note — response was HTML/JS, only IDs extracted; detail backfill will enrich"
   fi

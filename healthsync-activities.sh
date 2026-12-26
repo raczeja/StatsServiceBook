@@ -250,7 +250,8 @@ drive_download() {
 # Like drive_download, but for files that ARE listed in Drive: a failure marks the
 # current activity (_dl_fail=1) so it is not stored half-empty — a stored id is never
 # re-imported, so a transient Drive error would otherwise leave zero distance / no
-# track forever. The activity is retried on the next run.
+# track forever. The activity is retried on the next run; after failures on
+# _DL_RETRY_DAYS different days it is stored with whatever did download (see below).
 drive_download_flag() {
     if drive_download "$@" 2>/dev/null; then return 0; fi
     _dl_fail=1
@@ -270,6 +271,11 @@ jq -r '.magene_id // empty' "$STORE" 2>/dev/null \
 
 ADDED=0
 _hs_dl_fail=0
+# "<act_id> <YYYY-MM-DD>" per day with a failed download. Counting days, not runs, keeps
+# repeated manual syncs during a short Drive outage from using up the retries.
+_DL_RETRY_DAYS=3
+_dl_fail_log="$STATE_DIR/drive-download-failures.txt"
+[ -f "$_dl_fail_log" ] || : > "$_dl_fail_log"
 
 # Strip any known extension, then keep names matching either HealthSync format:
 #   Old (type-first):  "WALKING 2026.06.22 20.01"
@@ -478,9 +484,22 @@ while IFS= read -r base; do
 
     # A listed Drive file failed to download: do not store a half-empty record (its id
     # would be "known" forever); skip so the next run retries the whole activity.
+    # A file that never downloads must not hide the activity for good, so give up after
+    # _DL_RETRY_DAYS days, provided another file supplied a distance or a time.
     if [ "$_dl_fail" -eq 1 ]; then
-        _hs_dl_fail=$((_hs_dl_fail + 1))
-        continue
+        _dl_today="$(date '+%Y-%m-%d')"
+        _dl_days="$(grep -c "^$act_id " "$_dl_fail_log" || true)"
+        if [ "$_dl_days" -lt "$_DL_RETRY_DAYS" ] && ! grep -qxF "$act_id $_dl_today" "$_dl_fail_log"; then
+            printf '%s %s\n' "$act_id" "$_dl_today" >> "$_dl_fail_log"
+            _dl_days=$((_dl_days + 1))
+        fi
+        _dl_has_data=1
+        case "$distance_m" in ''|0) case "$csv_active" in ''|0) _dl_has_data=0 ;; esac ;; esac
+        if [ "$_dl_days" -lt "$_DL_RETRY_DAYS" ] || [ "$_dl_has_data" -eq 0 ]; then
+            _hs_dl_fail=$((_hs_dl_fail + 1))
+            continue
+        fi
+        log "  WARNING: $act_id: Drive download failed on $_dl_days days — storing it with the files that did download"
     fi
 
     case "$sport_type" in
@@ -556,6 +575,10 @@ while IFS= read -r base; do
 
     printf '%s\n' "$act_id" >> "$TMP/known_ids.txt"
     ADDED=$((ADDED + 1))
+    if grep -q "^$act_id " "$_dl_fail_log"; then
+        grep -v "^$act_id " "$_dl_fail_log" > "$TMP/dl_fail.new" || true
+        cat "$TMP/dl_fail.new" > "$_dl_fail_log"
+    fi
 done < "$TMP/activity_bases.txt"
 if [ "$_hs_dl_fail" -gt 0 ]; then
     log "WARNING: $_hs_dl_fail activit$([ "$_hs_dl_fail" -eq 1 ] && printf y || printf ies) skipped: Google Drive download failed (will retry next run)"

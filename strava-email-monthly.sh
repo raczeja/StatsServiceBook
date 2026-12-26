@@ -270,6 +270,9 @@ EXCLUDE_ATHLETES="${STRAVA_EXCLUDE_ATHLETES:-}"
 # jq preamble: builds $excl list and defines notExcluded filter (requires --arg exclude).
 _JQ_EXCL_DEF='($exclude | if . == "" then [] else split(",") | map(ascii_downcase | ltrimstr(" ") | rtrimstr(" ")) | map(select(. != "")) end) as $excl | def notExcluded: ((.firstname // "" | ascii_downcase) + " " + (.lastname // "" | ascii_downcase)) as $name | (($excl | length) == 0 or ([$excl[] | select(. == $name)] | length == 0));'
 
+# jq: "ride" / "run" for a sport name, "" for other sports, null when unknown.
+_JQ_SPORT_DEF='def sportFamily: ((. // "") | ascii_downcase) as $sp | if $sp == "" then null elif ($sp | contains("ride")) or ($sp | contains("cycl")) then "ride" elif ($sp | contains("run")) then "run" else "" end;'
+
 TMP="$(mktemp -d /tmp/strava-email.XXXXXX)"
 _RUN_LOG="$TMP/run-log.txt"
 log() { logger -t strava "$*"; _lmsg="$(date '+%Y-%m-%d %H:%M:%S') [$(basename "$0")] $*"; printf '%s\n' "$_lmsg"; printf '%s\n' "$_lmsg" >> "$_RUN_LOG"; }
@@ -688,6 +691,12 @@ for club_id in $CLUB_IDS; do
             "$ACTIVITIES_JSON" 2>/dev/null || true)"
     fi
     club_name="${club_name:-Club $club_id}"
+    club_sport=""
+    if [ "$_mode" = "yearly" ] && [ -f "$ACTIVITIES_JSON" ]; then
+        club_sport="$(jq -r --arg id "$club_id" \
+            '.clubs[] | select(.clubId == $id) | .club.sport_type // empty' \
+            "$ACTIVITIES_JSON" 2>/dev/null || true)"
+    fi
 
     if [ "$_mode" = "yearly" ]; then
         printf '<table width="100%%" cellpadding="0" cellspacing="0" border="0" bgcolor="#2a2a2a" style="width:100%%;background:#2a2a2a"><tr><td style="padding:12px 16px;background:#2a2a2a;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#ffffff">%s</td></tr></table>\n' "$club_name" >> "$BODY"
@@ -780,18 +789,23 @@ for club_id in $CLUB_IDS; do
             || log "WARNING: jq failed building yearly top-5 for club $club_id"
 
         # Highlights: type / name / value / unit / sport
+        # "Fastest" needs a minimum distance so short sprints cannot win:
+        # 20 km for rides, 5 km for everything else.
         jq -rn \
             --arg year "$TARGET_YEAR" \
             --arg merge "$MERGE_ATHLETES" \
             --arg exclude "$EXCLUDE_ATHLETES" \
-            "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+            --arg csport "$club_sport" \
+            "$JQ_MERGE_FUNC$_JQ_EXCL_DEF$_JQ_SPORT_DEF"'
             def fmtint: . as $n | if $n < 1000 then ($n|tostring) else (($n/1000|floor)|fmtint) + " " + ($n%1000|.+1000|tostring|.[1:]) end;
             def fmtkm: (. * 10 | round) as $k10 | ($k10/10|floor|fmtint) + (if $k10%10 > 0 then "." + ($k10%10|tostring) else "" end);
             ([inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($year))] | normArr) as $yr_all |
             ($yr_all | map(select((.distance // 0) > 1000))) as $all |
             ($yr_all | group_by(athleteKey) | sort_by(-length) | .[0]) as $mact |
             ($yr_all | group_by(athleteKey) | map({name: "\(.[0].firstname // "") \(.[0].lastname // "")", elev: ([.[].total_elevation_gain // 0] | add)}) | sort_by(-.elev) | .[0]) as $tclimb |
-            ($all | sort_by(if (.moving_time // 0) > 0 then -(.distance / .moving_time) else 0 end) | .[0]) as $fast |
+            ($all | map(select((.moving_time // 0) > 0)
+               | select(.distance >= (if ((.sport_type | sportFamily) // ($csport | sportFamily)) == "ride" then 20000 else 5000 end)))
+             | sort_by(-(.distance / .moving_time)) | .[0]) as $fast |
             ($all | sort_by(-(.distance // 0)) | .[0]) as $long |
             ($all | sort_by(-(.total_elevation_gain // 0)) | .[0]) as $elev |
             (
@@ -860,21 +874,44 @@ for club_id in $CLUB_IDS; do
             continue
         fi
 
-        # Year in Review data: Earth/Everest, monthly km, champions, milestones.
+        # Year in Review data: Earth/Everest, monthly km, previous-year comparison,
+        # champions, week streaks, long distances, best months, milestones.
+        # The comparison uses the same calendar window in both years and is emitted
+        # only when the previous year has activities in it. The first day of the
+        # store is left out: the initial import stamps older activities with it.
         YREV="$TMP/yrev_${club_id}.tsv"
         jq -rn \
             --arg year "$TARGET_YEAR" \
             --arg merge "$MERGE_ATHLETES" \
             --arg exclude "$EXCLUDE_ATHLETES" \
-            "$JQ_MERGE_FUNC$_JQ_EXCL_DEF"'
+            --arg csport "$club_sport" \
+            --arg today "$(date +%Y-%m-%d)" \
+            "$JQ_MERGE_FUNC$_JQ_EXCL_DEF$_JQ_SPORT_DEF"'
             def fmtint: . as $n | if $n < 1000 then ($n|tostring) else (($n/1000|floor)|fmtint) + " " + ($n%1000|.+1000|tostring|.[1:]) end;
             def fmtkm: (. * 10 | round) as $k10 | ($k10/10|floor|fmtint) + (if $k10%10 > 0 then "." + ($k10%10|tostring) else "" end);
             def r1: (. * 10 | round) / 10;
             def nm: ("\(.firstname // "") \(.lastname // "")" | ltrimstr(" ") | rtrimstr(" "));
+            def pad2: tostring | if length < 2 then "0" + . else . end;
+            # Monday-based week number counted from the epoch (days-from-civil).
+            def weekno: (.[0:4] | tonumber) as $y0 | (.[5:7] | tonumber) as $m | (.[8:10] | tonumber) as $d
+              | (if $m <= 2 then $y0 - 1 else $y0 end) as $y
+              | (((153 * (if $m > 2 then $m - 3 else $m + 9 end) + 2) / 5 | floor) + $d - 1) as $doy
+              | ($y * 365 + ($y / 4 | floor) - ($y / 100 | floor) + ($y / 400 | floor) + $doy - 719468) as $days
+              | (($days + 3) / 7 | floor);
+            # Longest run of consecutive week numbers in a sorted unique list.
+            def streak: reduce .[] as $w ({p: null, c: 0, b: 0};
+                .c = (if .p != null and $w == .p + 1 then .c + 1 else 1 end) | .p = $w | .b = ([.b, .c] | max)) | .b;
             ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as $mn |
             [1000,2500,5000,10000,25000,50000,100000] as $ct |
-            [1000,2500,5000] as $at |
-            ([inputs | applyMerge | select(notExcluded) | select((.firstSeen // "") | startswith($year))] | normArr) as $yr |
+            def mdlabel: (.[3:5] | tonumber | tostring) + " " + $mn[(.[0:2] | tonumber) - 1];
+            ([inputs | applyMerge | select(notExcluded)] | normArr) as $store |
+            ($store | map(select((.firstSeen // "") | startswith($year)))) as $yr |
+            (($csport | sportFamily) as $cf | if $cf == "ride" or $cf == "run" then $cf
+             elif ($yr | map(select((.sport_type | sportFamily) == "run")) | length)
+                > ($yr | map(select((.sport_type | sportFamily) == "ride")) | length) then "run"
+             else "ride" end) as $fam |
+            (if $fam == "run" then [250,500,1000,2000] else [1000,2500,5000] end) as $at |
+            (if $fam == "run" then [10,21,42] else [50,100,150] end) as $lt |
             if ($yr | length) == 0 then empty else
             ($yr | map(.distance // 0) | add // 0) as $dist |
             ($yr | map(.total_elevation_gain // 0) | add // 0) as $elev |
@@ -903,12 +940,55 @@ for club_id in $CLUB_IDS; do
                    | select($top != null) | {name: $st.names[$e.key], t: $top, date: $e.value.hit[$top | tostring]})
                | sort_by([-.t, .date])) as $am |
             ([$ct[] | select($st.chit[tostring] == null)] | first) as $nx |
+            ($yr | group_by(athleteKey) | map({
+               name: ("\(.[0].firstname // "") \([.[].lastname // ""] | map(select(length > 0)) | first // "")" | ltrimstr(" ") | rtrimstr(" ")),
+               wk: (map((.firstSeen // "") | select(length >= 10) | weekno) | unique),
+               long: (map(select((.sport_type | sportFamily) as $f | $f == null or $f == $fam) | (.distance // 0)) as $ds
+                      | $lt | map(. as $t | $ds | map(select(. >= $t * 1000)) | length)),
+               best: (group_by((.firstSeen // "")[0:7])
+                      | map({m: (.[0].firstSeen[5:7] | tonumber), d: (map(.distance // 0) | add // 0)}) | sort_by([-.d, .m]) | .[0])
+             })) as $ppl |
+            ($ppl | map(. + {st: (.wk | streak)}) | map(select(.st > 1))
+               | sort_by([-.st, -(.wk | length), (.name | ascii_downcase)]) | .[0:5]) as $streaks |
+            ($ppl | map(select(.long[0] > 0))
+               | sort_by([-.long[0], -.long[1], -.long[2], (.name | ascii_downcase)]) | .[0:5]) as $longs |
+            ($ppl | map(select(.best.d > 0)) | sort_by([-.best.d, (.name | ascii_downcase)])) as $bests |
+            (($year | tonumber) - 1 | tostring) as $py |
+            ($store | map((.firstSeen // "") | select(length >= 10) | .[0:10]) | min // "") as $first |
+            (if $first == "" or $first[0:4] > $py then "99-99"
+             elif $first[0:4] < $py then "01-01"
+             else ($first[5:7] | tonumber) as $m | ($first[8:10] | tonumber) as $d
+               | if $d < ([31,28,31,30,31,30,31,31,30,31,30,31][$m - 1]) then ($m | pad2) + "-" + ($d + 1 | pad2)
+                 else ($m + 1 | pad2) + "-01" end
+             end) as $from |
+            (if $today[0:4] == $year then $today[5:10] else "12-31" end) as $to |
+            def window($y): $store | map(select((.firstSeen // "") | startswith($y)))
+              | map(select(.firstSeen[5:10] >= $from and .firstSeen[5:10] <= $to))
+              | {km: ((map(.distance // 0) | add // 0) / 1000), acts: length,
+                 h: ((map(.moving_time // 0) | add // 0) / 3600), ath: (group_by(athleteKey) | length)};
+            (if $from <= $to then window($py) else {acts: 0} end) as $old |
+            (if $old.acts > 0 then window($year) else null end) as $cur |
+            def cmprow($label; $c; $o; $unit): if $c == 0 and $o == 0 then empty else
+              ["cmp", $label, ($c | round | fmtint) + $unit, ($o | round | fmtint) + $unit,
+               (if $o > 0 then (($c - $o) / $o * 100 | round) as $p | (if $p > 0 then "+" else "" end) + ($p | tostring) + "%" else "-" end)] | @tsv end;
             (["tot", ($dist / 40075000 * 100 | r1 | tostring), ($elev / 8849 | r1 | tostring)] | @tsv),
             ($mk | to_entries[]
                | ["month", $mn[.key], (.value / 1000 | fmtkm),
                   (if $mx > 0 and .value > 0 then ([1, (.value / $mx * 180 | round)] | max) else 0 end | tostring),
                   (if .value == $mx and .value > 0 then "1" else "0" end)] | @tsv),
+            (if $cur != null then
+               (["cmphead", $py, ($from | mdlabel), ($to | mdlabel)] | @tsv),
+               cmprow("Distance"; $cur.km; $old.km; " km"),
+               cmprow("Activities"; $cur.acts; $old.acts; ""),
+               cmprow("Moving time"; $cur.h; $old.h; " h"),
+               cmprow("Athletes"; $cur.ath; $old.ath; "")
+             else empty end),
             ($champs[] | ["champ", (.name | @html), (.wins | tostring), .mons] | @tsv),
+            ($streaks[] | ["streak", (.name | @html), (.st | tostring), (.wk | length | tostring)] | @tsv),
+            ($longs[] | . as $p | ["long", $fam, ($p.name | @html),
+               ([range(0; 3) | select($p.long[.] > 0) | "\($p.long[.])&times; \($lt[.])+ km"] | join(" &middot; "))] | @tsv),
+            ($bests[0:8][] | ["best", (.name | @html), (.best.d / 1000 | round | fmtint), $mn[.best.m - 1]] | @tsv),
+            (if ($bests | length) > 8 then (["bestmore", (($bests | length) - 8 | tostring)] | @tsv) else empty end),
             ([$ct[] | select($st.chit[tostring] != null) | ["club", (. | fmtint), $st.chit[tostring]]] | .[-3:][] | @tsv),
             (if $nx != null then (["next", ($nx | fmtint), (($nx * 1000 - $st.club) / 1000 | round | fmtint)] | @tsv) else empty end),
             ($am[0:8][] | ["ath", (.name | @html), (.t | fmtint), .date] | @tsv),
@@ -1033,10 +1113,34 @@ for club_id in $CLUB_IDS; do
                         printf '<td style="padding:2px 0;font-size:11px;color:#666666;white-space:nowrap;line-height:12px"><span style="color:%s;font-size:11px;letter-spacing:0">%s</span> %s</td>\n</tr>\n' \
                             "$_yb_col" "$_yb_bar" "$_yb_km" >> "$BODY"
                         ;;
+                    cmphead)
+                        _yr_switch "Compared with $_y1 &middot; $_y2 &ndash; $_y3"
+                        ;;
+                    cmp)
+                        printf '<tr>\n<td %s>%s <b>%s</b></td>\n<td %s>vs %s &middot; %s</td>\n</tr>\n' \
+                            "$_LD" "$_y1" "$_y2" "$_LDR" "$_y3" "$_y4" >> "$BODY"
+                        ;;
                     champ)
                         _yr_switch "Month champions"
                         printf '<tr>\n<td %s>&#127942; %s <span style="color:#888888;font-size:10px">%s</span></td>\n<td %s><b style="color:#222222">%s %s</b></td>\n</tr>\n' \
                             "$_LD" "$_y1" "$_y3" "$_LDR" "$_y2" "$([ "$_y2" = "1" ] && printf month || printf months)" >> "$BODY"
+                        ;;
+                    streak)
+                        _yr_switch "Consistency"
+                        printf '<tr>\n<td %s>&#128293; %s <span style="color:#888888;font-size:10px">%s active weeks</span></td>\n<td %s><b style="color:#222222">%s weeks in a row</b></td>\n</tr>\n' \
+                            "$_LD" "$_y1" "$_y3" "$_LDR" "$_y2" >> "$BODY"
+                        ;;
+                    long)
+                        _yr_switch "$([ "$_y1" = "run" ] && printf 'Long runs' || printf 'Long rides')"
+                        printf '<tr>\n<td %s>&#128207; %s</td>\n<td %s>%s</td>\n</tr>\n' "$_LD" "$_y2" "$_LDR" "$_y3" >> "$BODY"
+                        ;;
+                    best)
+                        _yr_switch "Best month per athlete"
+                        printf '<tr>\n<td %s>&#128197; %s <span style="color:#888888;font-size:10px">%s</span></td>\n<td %s><b style="color:#222222">%s km</b></td>\n</tr>\n' \
+                            "$_LD" "$_y1" "$_y3" "$_LDR" "$_y2" >> "$BODY"
+                        ;;
+                    bestmore)
+                        printf '<tr>\n<td colspan="2" %s>+%s more</td>\n</tr>\n' "$_LDR" "$_y1" >> "$BODY"
                         ;;
                     club)
                         _yr_switch "Milestones"

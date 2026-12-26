@@ -465,6 +465,136 @@ test.describe("club-monthly-top-three", () => {
   });
 });
 
+// ── Year in review: comparison, consistency, long distances, best months ───────
+// Same data set as the "yearly-email-athlete-stats" suite in shell-tests.sh, so
+// the page and the yearly email are held to the same numbers.
+
+test.describe("club-year-review-stats", () => {
+  let page;
+  const jsErrors = [];
+  const card = (name) => page.locator(".yr-card").filter({ hasText: name });
+  const items = (name, list) => card(name).locator(list + " li").allTextContents();
+
+  test.beforeAll(async ({ browser }) => {
+    page = await browser.newPage();
+    page.on("pageerror", (e) => jsErrors.push(e));
+    await page.goto(URLS.clubMonthly, { waitUntil: "networkidle", timeout: 20000 });
+    await page.waitForSelector(".monthly-table tbody tr", { timeout: 10000 });
+    await page.evaluate(() => {
+      const club = (id, name, sport, rows) => ({
+        clubId: id, club: { name, sport_type: sport },
+        activities: rows.map(([date, firstname, lastname, distance, moving_time, sport_type]) =>
+          ({ date, firstname, lastname, distance, moving_time, sport_type })),
+      });
+      const runs = [
+        ["2024-06-10","Import","Day",99000,36000,"Run"],
+        ["2024-07-01","Ada","A",10000,3600,"Run"],
+        ["2025-03-01","Ada","A",20000,7200,"Run"],
+        ["2025-07-06","Ada","A",10000,3600,"Run"],
+        ["2025-07-07T06:00:00Z","Ada","A",21100,7200,"Run"],
+        ["2025-07-14","Ada","A",5000,1200,"Run"],
+        ["2025-07-07","Bea","B",1500,300,"Run"],
+        ["2025-07-13","Bea","B",42200,15000,"Run"],
+        ["2025-08-01","Cy","C",260000,100000,"Run"],
+      ];
+      const rides = [
+        ["2025-07-01","Dee","D",60000,7200,"Ride"],
+        ["2025-07-02","Dee","D",10000,900,"Ride"],
+        ["2025-07-04","Dee","D",55000,20000,"Run"],
+        ["2025-08-01","Eli","E",300000,40000,"Ride"],
+      ];
+      const many = Array.from({ length: 10 }, (_, i) => ["2025-05-01", "Member" + i, "M", 1000 * (i + 1), 600, "Run"]);
+      DATA.clubs = [club("1", "Run Club", "running", runs), club("2", "Cycle Club", "cycling", rides), club("3", "Big Club", null, many)];
+      render(new Date(2026, 0, 1));
+    });
+  });
+
+  test.afterAll(async () => { await page.close(); });
+
+  test("no-js-errors", () => {
+    expect(jsErrors.length, jsErrors.map((e) => e.message).join("; ")).toBe(0);
+  });
+
+  test("comparison-uses-same-window-and-skips-import-day", async () => {
+    expect(await card("Run Club").textContent()).toContain("Compared with 2024 · 11 Jun – 31 Dec");
+    expect(await items("Run Club", ".yr-compare")).toEqual([
+      "Distance 340 km vs 10 km · +3298%",
+      "Activities 6 vs 1 · +500%",
+      "Moving time 35 h vs 1 h · +3436%",
+      "Athletes 3 vs 1 · +200%",
+    ]);
+  });
+
+  test("comparison-hidden-without-previous-year-data", async () => {
+    expect(await card("Cycle Club").textContent()).not.toContain("Compared with");
+    await page.selectOption("#yr-select", "2024");
+    expect(await page.locator("#year-review").textContent()).not.toContain("Compared with");
+    await page.selectOption("#yr-select", "2025");
+  });
+
+  test("comparison-for-running-year-stops-at-today", async () => {
+    const cmp = await page.evaluate(() => {
+      const club = { activities: DATA.clubs[0].activities, n2p: {} };
+      const at = (m, d) => yearComparison(club, "2025", new Date(2025, m - 1, d));
+      return { mid: at(7, 10), early: at(6, 1), beforeAny: at(6, 20) };
+    });
+    expect(cmp.mid.to).toBe("07-10");
+    expect(cmp.mid.current.count).toBe(3);
+    expect(cmp.mid.before.count).toBe(1);
+    expect(cmp.early, "window has not started yet").toBeNull();
+    expect(cmp.beforeAny, "previous year has nothing in the window").toBeNull();
+  });
+
+  test("consistency-counts-consecutive-monday-weeks", async () => {
+    const list = await items("Run Club", ".yr-streaks");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toContain("Ada A — 3 weeks in a row 4 active weeks");
+    expect(await card("Cycle Club").locator(".yr-streaks").count()).toBe(0);
+  });
+
+  test("long-distances-use-club-sport-thresholds", async () => {
+    const runs = await items("Run Club", ".yr-long");
+    expect(runs).toHaveLength(3);
+    expect(runs[0]).toContain("Ada A — 3× 10+ km · 1× 21+ km");
+    expect(runs[1]).toContain("Bea B — 1× 10+ km · 1× 21+ km · 1× 42+ km");
+    const rides = await items("Cycle Club", ".yr-long");
+    expect(rides[1]).toContain("Dee D — 1× 50+ km");
+    expect(rides[0]).toContain("Eli E — 1× 50+ km · 1× 100+ km · 1× 150+ km");
+  });
+
+  test("best-month-per-athlete", async () => {
+    const list = await items("Run Club", ".yr-best");
+    expect(list.map((t) => t.replace(/^\S+ /, ""))).toEqual(["Cy C — 260 km Aug", "Bea B — 44 km Jul", "Ada A — 36 km Jul"]);
+  });
+
+  test("best-month-rest-is-expandable", async () => {
+    const big = card("Big Club");
+    expect(await big.locator(".yr-best li").count()).toBe(8);
+    expect(await big.locator(".yr-more summary").textContent()).toBe("+2 more");
+    expect(await big.locator(".yr-more li").first().isVisible()).toBe(false);
+    await big.locator(".yr-more summary").click();
+    expect(await big.locator(".yr-more li").first().isVisible()).toBe(true);
+    expect(await big.locator(".yr-more li").count()).toBe(2);
+  });
+
+  test("athlete-milestones-depend-on-sport", async () => {
+    expect(await card("Run Club").textContent()).toContain("Cy C reached 250 km");
+    expect(await card("Cycle Club").textContent()).not.toContain("reached");
+  });
+
+  test("fastest-needs-minimum-distance", async () => {
+    expect(await card("Run Club").textContent()).toContain("Fastest Ada A — 15.0 km/h");
+    expect(await card("Cycle Club").textContent()).toContain("Fastest Dee D — 30.0 km/h");
+  });
+
+  test("cards-fit-on-a-phone", async () => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const overflow = await page.locator(".yr-card").evaluateAll((els) => els.some((el) => el.scrollWidth > el.clientWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(overflow).toBe(false);
+  });
+});
+
 // ── Club Section Order ─────────────────────────────────────────────────────────
 
 test.describe("club-section-order", () => {
