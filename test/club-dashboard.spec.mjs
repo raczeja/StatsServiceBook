@@ -562,6 +562,18 @@ test.describe("club-year-review-stats", () => {
     expect(rides[0]).toContain("Eli E — 1× 50+ km · 1× 100+ km · 1× 150+ km");
   });
 
+  test("top-climbers-by-year-total-top-five", async () => {
+    const strip = (list) => list.map((t) => t.replace(/^\S+ /, ""));
+    expect(strip(await items("Run Club", ".yr-climbers"))).toEqual(["Ada A — 1 684 m 4 activities", "Bea B — 800 m 2 activities"]);
+    expect(strip(await items("Cycle Club", ".yr-climbers"))).toEqual(["Dee D — 900 m 3 activities", "Eli E — 900 m 1 activity"]);
+    const big = await items("Big Club", ".yr-climbers");
+    expect(big).toHaveLength(5);
+    expect(big[0]).toContain("Member9 M — 100 m");
+    await page.selectOption("#yr-select", "2024");
+    expect(await page.locator(".yr-climbers").count()).toBe(0);
+    await page.selectOption("#yr-select", "2025");
+  });
+
   test("biggest-climbs-one-per-athlete-top-five", async () => {
     const strip = (list) => list.map((t) => t.replace(/^\S+ /, ""));
     expect(strip(await items("Run Club", ".yr-climbs"))).toEqual([
