@@ -912,12 +912,17 @@ function longDistances(people,family){
   }).filter(function(p){return p.counts[0]>0;})
     .sort(function(a,b){return b.counts[0]-a.counts[0]||b.counts[1]-a.counts[1]||b.counts[2]-a.counts[2]||byName(a,b);}).slice(0,5);
 }
-// Athletes ranked by total elevation gain over the year.
+// Athletes ranked by total elevation gain over the year; "virtual" is the part
+// of it that comes from virtual rides.
 function topClimbers(people){
   return people.map(function(p){
-    var sum=0;
-    p.acts.forEach(function(a){sum+=Number(a.total_elevation_gain)||0;});
-    return {firstname:p.firstname,lastname:p.lastname,elev:sum,count:p.acts.length};
+    var sum=0,virt=0;
+    p.acts.forEach(function(a){
+      var e=Number(a.total_elevation_gain)||0;
+      sum+=e;
+      if(String(a.sport_type||"").toLowerCase().replace(/ /g,"")==="virtualride")virt+=e;
+    });
+    return {firstname:p.firstname,lastname:p.lastname,elev:sum,virtual:virt,count:p.acts.length};
   }).filter(function(p){return p.elev>0;})
     .sort(function(a,b){return b.elev-a.elev||byName(a,b);}).slice(0,5);
 }
@@ -992,7 +997,8 @@ function renderAthleteStats(acts,n2p,family){
   }).join("")+'</ul>';
   var climbers=topClimbers(people);
   if(climbers.length)html+='<div class="yr-sub">Top climbers of the year</div><ul class="yr-list yr-climbers">'+climbers.map(function(p){
-    return '<li>&#9968; '+esc(personName(p))+' &mdash; '+fmtInt(p.elev)+' m <span>'+p.count+' '+(p.count===1?'activity':'activities')+'</span></li>';
+    return '<li>&#9968; '+esc(personName(p))+' &mdash; '+fmtInt(p.elev)+' m <span>'+p.count+' '+(p.count===1?'activity':'activities')+
+      (p.virtual>0?' &middot; including virtual rides ('+fmtInt(p.virtual)+' m)':'')+'</span></li>';
   }).join("")+'</ul>';
   var climbs=biggestClimbs(people);
   if(climbs.length)html+='<div class="yr-sub">Biggest climbs in one activity</div><ul class="yr-list yr-climbs">'+climbs.map(function(p){

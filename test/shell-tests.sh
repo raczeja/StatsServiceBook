@@ -2884,7 +2884,7 @@ printf '%s\n' \
     > "$_qtr_state/activities_101.ndjson"
 printf '%s\n' \
     '{"firstSeen":"2025-07-01","firstname":"Dee","lastname":"D","distance":60000,"moving_time":7200,"sport_type":"Ride","total_elevation_gain":900}' \
-    '{"firstSeen":"2025-07-02","firstname":"Dee","lastname":"D","distance":10000,"moving_time":900,"sport_type":"Ride"}' \
+    '{"firstSeen":"2025-07-02","firstname":"Dee","lastname":"D","distance":10000,"moving_time":900,"sport_type":"VirtualRide","total_elevation_gain":100}' \
     '{"firstSeen":"2025-07-04","firstname":"Dee","lastname":"D","distance":55000,"moving_time":20000,"sport_type":"Run"}' \
     '{"firstSeen":"2025-08-01","firstname":"Eli","lastname":"E","distance":300000,"moving_time":40000,"sport_type":"Ride","total_elevation_gain":900}' \
     > "$_qtr_state/activities_202.ndjson"
@@ -2918,7 +2918,7 @@ assert_eq "$S" "streak-hidden-when-nobody-has-one" "$(_yas_has "$_yas_ride" 'Con
 assert_eq "$S" "long-runs-thresholds" "$(_yas_has "$_yas_run" 'Long runs|&#128207; Ada A|3&times; 10+ km &middot; 1&times; 21+ km|&#128207; Bea B|1&times; 10+ km &middot; 1&times; 21+ km &middot; 1&times; 42+ km|')" "yes"
 assert_eq "$S" "long-rides-ignore-other-sports" "$(_yas_has "$_yas_ride" 'Dee D|1&times; 50+ km|')" "yes"
 assert_eq "$S" "climbers-year-total-ranked" "$(_yas_has "$_yas_run" 'Top climbers of the year|&#9968; Ada A |4 activities|1 684 m|&#9968; Bea B |2 activities|800 m|Biggest climbs')" "yes"
-assert_eq "$S" "climbers-tie-and-singular" "$(_yas_has "$_yas_ride" 'Dee D |3 activities|900 m|&#9968; Eli E |1 activity|900 m|')" "yes"
+assert_eq "$S" "climbers-virtual-ride-note" "$(_yas_has "$_yas_ride" 'Dee D |3 activities &middot; including virtual rides (100 m)|1 000 m|&#9968; Eli E |1 activity|900 m|')" "yes"
 assert_eq "$S" "climbers-hidden-without-elevation" "$(_yas_has "$_yas_24" 'Top climbers of the year')" "no"
 assert_eq "$S" "climbs-one-per-athlete-ranked" "$(_yas_has "$_yas_run" 'Biggest climbs in one activity|&#127956; Ada A |2025-07-07 &middot; Run &middot; 21.1 km|1 234 m|&#127956; Bea B |2025-07-13 &middot; Run &middot; 42.2 km|800 m|Best month')" "yes"
 assert_eq "$S" "climbs-tie-sorted-by-name" "$(_yas_has "$_yas_ride" 'Dee D |2025-07-01 &middot; Ride &middot; 60 km|900 m|&#127956; Eli E |2025-08-01 &middot; Ride &middot; 300 km|900 m|')" "yes"

@@ -948,6 +948,7 @@ for club_id in $CLUB_IDS; do
                       | $lt | map(. as $t | $ds | map(select(. >= $t * 1000)) | length)),
                acts: length,
                gain: (map(.total_elevation_gain // 0) | add // 0),
+               vgain: (map(select((.sport_type // "" | ascii_downcase | split(" ") | join("")) == "virtualride") | (.total_elevation_gain // 0)) | add // 0),
                climb: (sort_by([-(.total_elevation_gain // 0), (.firstSeen // "")]) | .[0]),
                best: (group_by((.firstSeen // "")[0:7])
                       | map({m: (.[0].firstSeen[5:7] | tonumber), d: (map(.distance // 0) | add // 0)}) | sort_by([-.d, .m]) | .[0])
@@ -995,7 +996,8 @@ for club_id in $CLUB_IDS; do
             ($longs[] | . as $p | ["long", $fam, ($p.name | @html),
                ([range(0; 3) | select($p.long[.] > 0) | "\($p.long[.])&times; \($lt[.])+ km"] | join(" &middot; "))] | @tsv),
             ($gains[] | ["gain", (.name | @html), (.gain | round | fmtint),
-               "\(.acts) \(if .acts == 1 then "activity" else "activities" end)"] | @tsv),
+               "\(.acts) \(if .acts == 1 then "activity" else "activities" end)" +
+               (if .vgain > 0 then " &middot; including virtual rides (\(.vgain | round | fmtint) m)" else "" end)] | @tsv),
             ($climbs[] | ["climb", (.name | @html), (.climb.total_elevation_gain | round | fmtint),
                ([.climb.firstSeen[0:10], (.climb.sport_type // "" | @html), ((.climb.distance // 0) / 1000 | fmtkm) + " km"]
                 | map(select(length > 0)) | join(" &middot; "))] | @tsv),

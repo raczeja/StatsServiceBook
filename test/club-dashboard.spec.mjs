@@ -499,7 +499,7 @@ test.describe("club-year-review-stats", () => {
       ];
       const rides = [
         ["2025-07-01","Dee","D",60000,7200,"Ride",900],
-        ["2025-07-02","Dee","D",10000,900,"Ride"],
+        ["2025-07-02","Dee","D",10000,900,"VirtualRide",100],
         ["2025-07-04","Dee","D",55000,20000,"Run"],
         ["2025-08-01","Eli","E",300000,40000,"Ride",900],
       ];
@@ -565,7 +565,7 @@ test.describe("club-year-review-stats", () => {
   test("top-climbers-by-year-total-top-five", async () => {
     const strip = (list) => list.map((t) => t.replace(/^\S+ /, ""));
     expect(strip(await items("Run Club", ".yr-climbers"))).toEqual(["Ada A — 1 684 m 4 activities", "Bea B — 800 m 2 activities"]);
-    expect(strip(await items("Cycle Club", ".yr-climbers"))).toEqual(["Dee D — 900 m 3 activities", "Eli E — 900 m 1 activity"]);
+    expect(strip(await items("Cycle Club", ".yr-climbers"))).toEqual(["Dee D — 1 000 m 3 activities · including virtual rides (100 m)", "Eli E — 900 m 1 activity"]);
     const big = await items("Big Club", ".yr-climbers");
     expect(big).toHaveLength(5);
     expect(big[0]).toContain("Member9 M — 100 m");
