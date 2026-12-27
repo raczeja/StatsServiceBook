@@ -28,7 +28,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
 | **Year in review**    | `/strava/me/year.html`         | One year at a glance: totals vs the previous year, activity calendar, cumulative chart with goal line, highlights, milestones, weather, km per bike |
 | **Activity heatmap**  | `/strava/me/heatmap.html`      | Full-viewport Leaflet heat overlay of all GPS routes; period + sport-type filter                             |
-card for synch is also not updated when Sync C| **Data completeness** | `/strava/me/data-quality.html` | Missing GPS/HR/detail audit, per-source sync health, Sync now buttons, email status + manual send, cookie management |
+| **Data completeness** | `/strava/me/data-quality.html` | Missing GPS/HR/detail audit, per-source sync health, Sync now buttons, email status + manual send, cookie management |
 | **Settings**          | `/strava/me/settings.html`     | Edit all three config files from the browser (secrets masked but editable); generated from the shipped config templates, so new options appear automatically; hide sources you don't use |
 | **Bike service**      | `/strava/me/bike.html`         | Maintenance log per bike with a cross-bike queue of overdue and upcoming services, auto-mileage, and cost tracking |
 
