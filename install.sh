@@ -17,12 +17,15 @@ BIN_GUARD="/usr/bin/strava-cron-guard"
 BIN_EMAIL="/usr/bin/strava-email-monthly"
 BIN_EMAIL_WEEKLY="/usr/bin/strava-email-weekly"
 BIN_EMAIL_YEARLY="/usr/bin/strava-email-yearly"
-CRON_TIME="${CRON_TIME:-50 23 * * *}"               # leaderboard:  daily at 23:50 local time
-CRON_TIME_ME="${CRON_TIME_ME:-55 23 * * *}"         # my-activities: daily at 23:55 local time
-CRON_TIME_HS="${CRON_TIME_HS:-55 23 * * *}"         # healthsync:    daily at 23:55 (replaces my-activities when Strava API ends)
-CRON_TIME_EMAIL="${CRON_TIME_EMAIL:-0 8 1 * *}"     # monthly email: 1st of each month at 08:00
-CRON_TIME_EMAIL_WEEKLY="${CRON_TIME_EMAIL_WEEKLY:-0 8 * * 1}" # weekly email:  every Monday at 08:00
-CRON_TIME_EMAIL_YEARLY="${CRON_TIME_EMAIL_YEARLY:-0 9 1 1 *}" # yearly email:  1 January at 09:00
+# Cron times. On a re-install the times already in the crontab are kept (also a
+# commented-out line, i.e. a job you turned off). Defaults apply to missing jobs;
+# set CRON_TIME* in the environment to change a time.
+CRON_TIME="${CRON_TIME:-}"                 # leaderboard:   daily at 23:50 local time
+CRON_TIME_ME="${CRON_TIME_ME:-}"           # my-activities: daily at 23:55
+CRON_TIME_HS="${CRON_TIME_HS:-}"           # healthsync:    daily at 23:55
+CRON_TIME_EMAIL="${CRON_TIME_EMAIL:-}"     # monthly email: 1st of each month at 08:00
+CRON_TIME_EMAIL_WEEKLY="${CRON_TIME_EMAIL_WEEKLY:-}" # weekly email:  every Monday at 08:00
+CRON_TIME_EMAIL_YEARLY="${CRON_TIME_EMAIL_YEARLY:-}" # yearly email:  1 January at 09:00
 # POSIX TZ for Europe/Warsaw incl. DST (CET/CEST). Override with TZ_POSIX="" to skip.
 TZ_POSIX="${TZ_POSIX:-CET-1CEST,M3.5.0,M10.5.0/3}"
 
@@ -260,15 +263,45 @@ for _p in \
   grep -qxF "$_p" "$R/etc/sysupgrade.conf" || echo "$_p" >> "$R/etc/sysupgrade.conf"
 done
 
-echo "==> scheduling runs: leaderboard '$CRON_TIME', my-activities '$CRON_TIME_ME', healthsync '$CRON_TIME_HS', monthly-email '$CRON_TIME_EMAIL', weekly-email '$CRON_TIME_EMAIL_WEEKLY', yearly-email '$CRON_TIME_EMAIL_YEARLY'"
-CRON_LINE="$CRON_TIME $BIN_GUARD strava-leaderboard >> /var/log/strava-leaderboard.log 2>&1"
-CRON_LINE_ME="$CRON_TIME_ME $BIN_GUARD strava-my-activities >> /var/log/strava-my-activities.log 2>&1"
-CRON_LINE_HS="$CRON_TIME_HS $BIN_GUARD healthsync-activities >> /var/log/healthsync-activities.log 2>&1"
-CRON_LINE_EMAIL="$CRON_TIME_EMAIL $BIN_GUARD strava-email-monthly >> /var/log/strava-email-monthly.log 2>&1"
-CRON_LINE_EMAIL_WEEKLY="$CRON_TIME_EMAIL_WEEKLY $BIN_GUARD strava-email-weekly >> /var/log/strava-email-weekly.log 2>&1"
-CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >> /var/log/strava-email-yearly.log 2>&1"
-{
-  crontab -l 2>/dev/null \
+echo "==> scheduling runs (existing cron times are kept)"
+CRON_OLD="$(crontab -l 2>/dev/null || true)"
+
+# Print the schedule(s) a job has in the current crontab, "#"-prefixed when the
+# line is commented out. Plain comments that only mention the job are ignored.
+cron_times() { # <job>
+  printf '%s\n' "$CRON_OLD" | awk -v job="$1" '
+    index($0, job) {
+      line = $0; off = ""
+      if (line ~ /^[ \t]*#/) { off = "#"; sub(/^[ \t#]+/, "", line) }
+      n = split(line, f, " ")
+      if (f[1] ~ /^@[a-z]+$/ && n > 1) t = f[1]
+      else {
+        if (n < 6) next
+        for (i = 1; i <= 5; i++) if (f[i] !~ /^[0-9A-Za-z*\/,-]+$/ || (i < 4 && f[i] !~ /^[0-9*]/)) next
+        t = f[1] " " f[2] " " f[3] " " f[4] " " f[5]
+      }
+      if (!seen[off t]++) print off t
+    }'
+}
+# Print the crontab line(s) for a job: explicit time, else current time, else default.
+cron_job() { # <job> <explicit time> <default time>
+  _ct="$2"
+  [ -n "$_ct" ] || _ct="$(cron_times "$1")"
+  [ -n "$_ct" ] || _ct="$3"
+  [ -n "$_ct" ] || return 0
+  printf '%s\n' "$_ct" | while IFS= read -r _t; do
+    echo "$_t $BIN_GUARD $1 >> /var/log/$1.log 2>&1"
+  done
+}
+
+# No HealthSync line although my-activities is scheduled: it was removed on purpose.
+CRON_DEF_HS="55 23 * * *"
+if [ -n "$(cron_times strava-my-activities)" ] && [ -z "$(cron_times healthsync-activities)" ] && [ -z "$CRON_TIME_HS" ]; then
+  CRON_DEF_HS=""
+  echo "    healthsync-activities is not scheduled - leaving it off (enable: CRON_TIME_HS='55 23 * * *' sh install.sh)"
+fi
+CRON_NEW="$(
+  printf '%s\n' "$CRON_OLD" \
     | grep -v 'strava-leaderboard' \
     | grep -v 'strava-my-activities' \
     | grep -v 'healthsync-activities' \
@@ -277,13 +310,15 @@ CRON_LINE_EMAIL_YEARLY="$CRON_TIME_EMAIL_YEARLY $BIN_GUARD strava-email-yearly >
     | grep -v 'strava-email-yearly' \
     | grep -v 'strava-email-quarterly' \
     || true
-  echo "$CRON_LINE"
-  echo "$CRON_LINE_ME"
-  echo "$CRON_LINE_HS"
-  echo "$CRON_LINE_EMAIL"
-  echo "$CRON_LINE_EMAIL_WEEKLY"
-  echo "$CRON_LINE_EMAIL_YEARLY"
-} | crontab -
+  cron_job strava-leaderboard "$CRON_TIME" "50 23 * * *"
+  cron_job strava-my-activities "$CRON_TIME_ME" "55 23 * * *"
+  cron_job healthsync-activities "$CRON_TIME_HS" "$CRON_DEF_HS"
+  cron_job strava-email-monthly "$CRON_TIME_EMAIL" "0 8 1 * *"
+  cron_job strava-email-weekly "$CRON_TIME_EMAIL_WEEKLY" "0 8 * * 1"
+  cron_job strava-email-yearly "$CRON_TIME_EMAIL_YEARLY" "0 9 1 1 *"
+)"
+printf '%s\n' "$CRON_NEW" | grep -E 'strava-|healthsync-' | sed 's/^/    /' || true
+printf '%s\n' "$CRON_NEW" | crontab -
 "$R/etc/init.d/cron" enable
 "$R/etc/init.d/cron" restart
 

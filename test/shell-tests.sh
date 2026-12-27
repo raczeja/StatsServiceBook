@@ -4881,6 +4881,24 @@ assert_eq "$S" "rerun-sysupgrade-unchanged" "$(cksum < "$_is/root/etc/sysupgrade
 assert_eq "$S" "rerun-rc-local-unchanged" "$(cksum < "$_is/root/etc/rc.local")" "$_rc1"
 assert_eq "$S" "rerun-cron-not-duplicated" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
 assert_eq "$S" "rerun-keeps-existing-conf" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
+# re-install keeps custom times and disabled jobs, and still upgrades old commands
+printf '%s\n' "# strava-leaderboard and friends below" "0 1 * * * echo keep-me" \
+    "50 7,11,15,19,23 * * * /usr/bin/strava-leaderboard" "5 6 * * * /usr/bin/strava-cron-guard strava-my-activities" \
+    "5 18 * * * /usr/bin/strava-cron-guard strava-my-activities" "#55 23 * * * /usr/bin/strava-cron-guard healthsync-activities" \
+    "0 7 * * MON /usr/bin/strava-cron-guard strava-email-weekly" > "$_is/cron.txt"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "custom-cron-exits-0" "$_rc" "0"
+assert_eq "$S" "custom-cron-time-kept-command-updated" "$(grep -cxF '50 7,11,15,19,23 * * * /usr/bin/strava-cron-guard strava-leaderboard >> /var/log/strava-leaderboard.log 2>&1' "$_is/cron.txt")" "1"
+assert_eq "$S" "custom-cron-two-times-kept" "$(grep -c '^5 6 .*strava-my-activities\|^5 18 .*strava-my-activities' "$_is/cron.txt")" "2"
+assert_eq "$S" "custom-cron-disabled-job-stays-off" "$(grep 'healthsync-activities' "$_is/cron.txt" | cut -c1-12)" "#55 23 * * *"
+assert_eq "$S" "custom-cron-day-name-kept" "$(grep -c '^0 7 \* \* MON .*strava-email-weekly' "$_is/cron.txt")" "1"
+assert_eq "$S" "custom-cron-missing-job-gets-default" "$(grep -c '^0 9 1 1 \* .*strava-email-yearly' "$_is/cron.txt")" "1"
+_cron1="$(cksum < "$_is/cron.txt")"; _inst
+assert_eq "$S" "custom-cron-rerun-unchanged" "$(cksum < "$_is/cron.txt")" "$_cron1"
+grep -v healthsync "$_is/cron.txt" > "$_is/cron.new"; mv "$_is/cron.new" "$_is/cron.txt"; _inst
+assert_eq "$S" "removed-healthsync-not-readded" "$(grep -c healthsync "$_is/cron.txt")" "0"
+CRON_TIME="1 2 * * *" CRON_TIME_HS="3 4 * * *" _inst
+assert_eq "$S" "explicit-cron-time-wins" "$(grep -c '^1 2 .*strava-leaderboard\|^3 4 .*healthsync-activities' "$_is/cron.txt")/$(grep -c 'strava-leaderboard' "$_is/cron.txt")" "2/1"
 # bundle on an external disk: staged there, but never listed in sysupgrade.conf
 _ext="/mnt/strava-shell-test-$$"
 if mkdir -p "$_ext" 2>/dev/null; then

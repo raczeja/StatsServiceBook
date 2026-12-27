@@ -249,7 +249,7 @@ A healthy run ends with `done.`. Any `ERROR:` line means the run aborted — che
 - Data completeness: `http://<router-ip>/strava/me/data-quality.html`
 - Club leaderboard: `http://<router-ip>/strava/`
 
-**5. Cron is already installed** (23:50 leaderboard, 23:55 my-activities, Warsaw time). Check with `crontab -l`.
+**5. Cron is already installed** (23:50 leaderboard, 23:55 my-activities, Warsaw time). Check with `crontab -l`. Re-running `install.sh` keeps the times you changed and leaves jobs you commented out turned off; to set a time explicitly, pass it in the environment, e.g. `CRON_TIME='50 7,19 * * *' sh /tmp/strava/install.sh`.
 
 For full install options, path variables, and post-install verification see [Installation](https://github.com/raczeja/StatsServiceBook/wiki/Installation).
 
