@@ -16,6 +16,7 @@ A **router-native activity stats and bike service tracker** for OpenWrt. A set o
 | [strava-my-html-detail.sh](strava-my-html-detail.sh)             | Sourced by `strava-my-activities.sh`: writes `activity.html` (per-activity detail page with Leaflet map, splits chart, elevation chart, HR chart, cadence chart).                                                                                                                                                                                                                       |
 | [strava-my-html-bike.sh](strava-my-html-bike.sh)                 | Sourced by both main scripts: writes `bike.html` + installs the bike-service CGI + installs the bike-assign CGI.                                                                                                                                                                                                                                                                        |
 | [strava-my-html-stats.sh](strava-my-html-stats.sh)               | Sourced by both main scripts: writes `stats.html` (personal stats summary — yearly/monthly/records/sport breakdown).                                                                                                                                                                                                                                                                    |
+| [strava-my-html-year.sh](strava-my-html-year.sh) | Sourced by `strava-render-pages.sh`: writes `year.html` (personal year in review — totals vs previous year, activity calendar, cumulative chart with goal line, highlights, milestones, weather, km per bike). Read-only; also GETs the ride-goals, bike-service and bike-assign CGIs. |
 | [strava-my-html-heatmap.sh](strava-my-html-heatmap.sh)           | Sourced by both main scripts: generates `heatmap.json` (downsampled GPS points per activity) + writes `heatmap.html` (full-viewport Leaflet.heat all-activities heatmap with period filter).                                                                                                                                                                                            |
 | [strava-my-html-settings.sh](strava-my-html-settings.sh)         | Sourced by `strava-render-pages.sh` (and run once by `install.sh`): writes `settings.html` + the `config-edit` CGI. The CGI parses `/usr/share/strava-config/config*.example` on every GET into a schema (sections, descriptions, `@secret`/`@public`/`@type` tags) and edits the live `/etc/*.conf` in place (secrets masked in GET, `?reveal=` fetches one). New template variables therefore appear with no page change; tag syntax is documented at the top of the script. |
 | [strava-apply-paths.sh](strava-apply-paths.sh) | Installed to `/usr/bin/strava-apply-paths` (0755). No args = reconcile web symlinks, state dirs and `sysupgrade.conf` (this logic was moved out of `install.sh`, which now calls it). `--job leaderboard|my|healthsync [--copy] [--sync]` applies a pending path change recorded by the `config-edit` CGI in `<conf>.paths-from` (server-side only; the browser never chooses a copy source): validates paths (absolute, no `..`, not a system dir, not nested), copies only into an empty target and never deletes, then reconciles and optionally syncs. Started by the Settings page "Apply paths" button; log in `/tmp/strava-apply-paths.log`. |
@@ -66,7 +67,7 @@ Run from the repo root on the dev machine:
 # Push updated scripts+helpers and regenerate the dashboard immediately
 scp strava-my-activities.sh root@192.168.1.1:/usr/bin/strava-my-activities `
   && scp strava-lib.sh root@192.168.1.1:/usr/bin/strava-lib.sh `
-  && scp strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh strava-my-html-heatmap.sh strava-my-html-data-quality.sh strava-my-html-settings.sh root@192.168.1.1:/usr/bin/ `
+  && scp strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh strava-my-html-year.sh strava-my-html-heatmap.sh strava-my-html-data-quality.sh strava-my-html-settings.sh root@192.168.1.1:/usr/bin/ `
   && ssh root@192.168.1.1 mkdir -p /usr/share/strava-config `
   && scp config.example config-my.example config-healthsync.example root@192.168.1.1:/usr/share/strava-config/ `
   && scp strava-my-feed-api.sh strava-my-feed-scrape.sh strava-my-detail-backfill.sh strava-my-bike-alert.sh strava-render-pages.sh strava-offline.sh root@192.168.1.1:/usr/bin/ `
@@ -85,7 +86,7 @@ For the HealthSync script (also push `strava-lib.sh` — it holds the shared wea
 ```powershell
 scp healthsync-activities.sh root@192.168.1.1:/usr/bin/healthsync-activities `
   && scp strava-lib.sh root@192.168.1.1:/usr/bin/strava-lib.sh `
-  && scp healthsync-fit-import.sh strava-render-pages.sh strava-offline.sh strava-my-html-data-quality.sh strava-my-html-settings.sh strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh root@192.168.1.1:/usr/bin/ `
+  && scp healthsync-fit-import.sh strava-render-pages.sh strava-offline.sh strava-my-html-data-quality.sh strava-my-html-settings.sh strava-my-html-dashboard.sh strava-my-html-detail.sh strava-my-html-bike.sh strava-my-html-stats.sh strava-my-html-year.sh root@192.168.1.1:/usr/bin/ `
   && ssh root@192.168.1.1 mkdir -p /usr/share/strava-config `
   && scp config.example config-my.example config-healthsync.example root@192.168.1.1:/usr/share/strava-config/ `
   && ssh root@192.168.1.1 healthsync-activities
@@ -162,6 +163,7 @@ OpenWrt `sysupgrade` wipes `/usr/bin/`, `/usr/lib/`, and installed packages — 
    /usr/bin/strava-my-html-detail.sh
    /usr/bin/strava-my-html-bike.sh
    /usr/bin/strava-my-html-stats.sh
+   /usr/bin/strava-my-html-year.sh
    /usr/bin/strava-my-html-heatmap.sh
    /usr/bin/strava-my-html-data-quality.sh
    /usr/bin/strava-my-html-settings.sh
@@ -228,7 +230,7 @@ them on a Windows dev box. To validate changes:
   cd /tmp/strava-test-run && TEST_PORT=8080 TEST_HOST=localhost npx playwright test mobile.spec.mjs
   ```
 
-  Spec files: `club-dashboard.spec.mjs`, `my-activities.spec.mjs`, `stats.spec.mjs`, `activity-detail.spec.mjs`, `bike-service.spec.mjs`, `cgi.spec.mjs`, `mobile.spec.mjs`.
+  Spec files: `club-dashboard.spec.mjs`, `my-activities.spec.mjs`, `stats.spec.mjs`, `year.spec.mjs`, `activity-detail.spec.mjs`, `bike-service.spec.mjs`, `cgi.spec.mjs`, `mobile.spec.mjs`.
 
   **How the test container gets its HTML:** `test/run.sh` (the container entrypoint) re-extracts each page's HTML from the production helper script's `<<'HTML'` heredoc via `awk` at startup — there are no separate HTML fixtures. This means the test always runs against the live heredoc content; changing a heredoc is reflected immediately in the next container run.
 
@@ -301,7 +303,7 @@ These functions exist beyond `log/die/ensure_access_token` — know them before 
 
 ## HTML page JS architecture
 
-The activity pages (`index.html`, `activity.html`, `bike.html`, `stats.html`, `heatmap.html`, `data-quality.html`) follow the same static-page pattern — knowing this prevents reaching for Chart.js or adding `$`-expansion to heredocs:
+The activity pages (`index.html`, `activity.html`, `bike.html`, `stats.html`, `year.html`, `heatmap.html`, `data-quality.html`) follow the same static-page pattern — knowing this prevents reaching for Chart.js or adding `$`-expansion to heredocs:
 
 - **Fetch** — `fetch('activities.json')` (or `heatmap.json` for the heatmap). No server-side rendering; all logic runs in the browser.
 - **Filter** — year/month/sport dropdowns. State is stored in `sessionStorage` so it survives page refreshes. A Reset button clears `sessionStorage` and reloads defaults.

@@ -6,6 +6,7 @@ const PAGE_INFO = [
   ["club", URLS.club],
   ["dashboard", URLS.dash],
   ["stats", URLS.stats],
+  ["year", URLS.year],
   ["heatmap", URLS.heatmap],
   ["data-quality", URLS.dataQuality],
   ["activity-detail", URLS.activity],

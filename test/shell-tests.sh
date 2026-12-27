@@ -4876,6 +4876,7 @@ for _f in \
     /usr/bin/strava-my-html-detail.sh \
     /usr/bin/strava-my-html-bike.sh \
     /usr/bin/strava-my-html-stats.sh \
+    /usr/bin/strava-my-html-year.sh \
     /usr/bin/strava-my-html-heatmap.sh \
     /usr/bin/strava-my-html-data-quality.sh \
     /usr/bin/strava-my-html-settings.sh \
@@ -4909,6 +4910,7 @@ for _f in \
             strava-my-html-detail.sh) _alt="$(dirname "$0")/../strava-my-html-detail.sh" ;;
             strava-my-html-bike.sh) _alt="$(dirname "$0")/../strava-my-html-bike.sh" ;;
             strava-my-html-stats.sh) _alt="$(dirname "$0")/../strava-my-html-stats.sh" ;;
+            strava-my-html-year.sh) _alt="$(dirname "$0")/../strava-my-html-year.sh" ;;
             strava-my-html-heatmap.sh) _alt="$(dirname "$0")/../strava-my-html-heatmap.sh" ;;
             strava-my-html-data-quality.sh) _alt="$(dirname "$0")/../strava-my-html-data-quality.sh" ;;
             strava-lib.sh) _alt="$(dirname "$0")/../strava-lib.sh" ;;

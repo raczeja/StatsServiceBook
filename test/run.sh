@@ -11,6 +11,7 @@ DASHBOARD=/usr/bin/strava-my-html-dashboard.sh
 DETAIL=/usr/bin/strava-my-html-detail.sh
 BIKE=/usr/bin/strava-my-html-bike.sh
 STATS=/usr/bin/strava-my-html-stats.sh
+YEAR=/usr/bin/strava-my-html-year.sh
 HEATMAP=/usr/bin/strava-my-html-heatmap.sh
 DATA_QUALITY=/usr/bin/strava-my-html-data-quality.sh
 SETTINGS=/usr/bin/strava-my-html-settings.sh
@@ -29,6 +30,7 @@ awk '/^cat > "\$WEB_DIR\/index\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "
 awk '/^cat > "\$WEB_DIR\/monthly\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$CLUB"      > "$CLUB_WEB/monthly.html"
 awk '/^cat > "\$WEB_DIR\/activity\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$DETAIL"    > "$WEB/activity.html"
 awk '/^cat > "\$WEB_DIR\/stats\.html" <<.HTML.$/{f=1;next}    /^HTML$/{f=0} f' "$STATS"     > "$WEB/stats.html"
+awk '/^cat > "\$WEB_DIR\/year\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$YEAR" > "$WEB/year.html"
 awk '/^cat > "\$WEB_DIR\/heatmap\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$HEATMAP" > "$WEB/heatmap.html"
 awk '/^cat > "\$WEB_DIR\/data-quality\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$DATA_QUALITY" > "$WEB/data-quality.html"
 awk '/^cat > "\$WEB_DIR\/settings\.html" <<.HTML.$/{f=1;next} /^HTML$/{f=0} f' "$SETTINGS" > "$WEB/settings.html"
@@ -180,6 +182,7 @@ echo "  club/index.html: $(wc -l < "$CLUB_WEB/index.html") lines"
 echo "  index.html:    $(wc -l < "$WEB/index.html") lines"
 echo "  activity.html: $(wc -l < "$WEB/activity.html") lines"
 echo "  stats.html:    $(wc -l < "$WEB/stats.html") lines"
+echo "  year.html:     $(wc -l < "$WEB/year.html") lines"
 echo "  heatmap.html:  $(wc -l < "$WEB/heatmap.html") lines"
 echo "  bike.html:     $(wc -l < "$WEB/bike.html") lines"
 echo "  CGI:           $(wc -l < /www/cgi-bin/bike-service) lines"
@@ -187,6 +190,7 @@ echo "serving on :8080:"
 echo "  Club leaderboard ->  http://localhost:8080/strava/"
 echo "  My Activities  ->  http://localhost:8080/strava/me/"
 echo "  Stats          ->  http://localhost:8080/strava/me/stats.html"
+echo "  Year in review ->  http://localhost:8080/strava/me/year.html"
 echo "  Activity       ->  http://localhost:8080/strava/me/activity.html?id=18784255013"
 echo "  GPX activity   ->  http://localhost:8080/strava/me/activity.html?id=2026-06-22-15-07-running"
 echo "  Bike activity  ->  http://localhost:8080/strava/me/activity.html?id=2026-06-22-10-30-cycling"

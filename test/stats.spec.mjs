@@ -1851,3 +1851,70 @@ test.describe("stats-weekly-visibility", () => {
     ).toBeTruthy();
   });
 });
+
+// ── Stats: new year, same-period YoY, fastest-speed threshold ──────────────────
+
+test.describe("stats-period-fixes", () => {
+  const act = (id, date, km, extra = {}) => ({
+    id,
+    date,
+    name: id,
+    sport_type: "Ride",
+    distance: km * 1000,
+    moving_time: km * 144,
+    total_elevation_gain: 0,
+    ...extra,
+  });
+  async function open(page, now, activities) {
+    await page.clock.setFixedTime(new Date(now));
+    await page.route("**/me/activities.json", (r) => r.fulfill({ json: { activities } }));
+    await page.goto(URLS.stats);
+    await expect(page.locator("#kpis .kpi").first()).toBeVisible();
+  }
+  const DATA = [
+    act("p1", "2025-02-01", 60),
+    act("p2", "2025-06-10", 40),
+    act("p3", "2025-06-20", 50),
+    act("p4", "2025-09-01", 250),
+    act("c1", "2026-02-01", 60),
+    act("c2", "2026-06-12", 60),
+  ];
+
+  test("new-year-opens-on-latest-year-with-data", async ({ page }) => {
+    await open(page, "2027-01-01T09:00:00", DATA);
+    await expect(page.locator("#yearSel")).toHaveValue("2026");
+    await expect(page.locator("#kpis")).toContainText("120.0 km");
+    // The new year can still be picked, e.g. to set its goal.
+    await page.selectOption("#yearSel", "2027");
+    await expect(page.locator("#goalKmInput")).toBeVisible();
+  });
+
+  test("yoy-uses-same-period-while-year-is-running", async ({ page }) => {
+    await open(page, "2026-06-15T12:00:00", DATA);
+    await expect(page.locator("#cmpSubtitle")).toContainText("same period of 2025 (to 15 Jun)");
+    const rows = page.locator("#cmpTable tbody tr");
+    await expect(rows.nth(5).locator("td").nth(1)).toHaveText("+20.0 km+50.0%"); // 60 vs 40
+    const total = rows.last().locator("td");
+    await expect(total.nth(1)).toHaveText("+20.0 km+20.0%"); // 120 vs 100
+    await expect(total.nth(3)).toHaveText("400.0"); // the 2025 column keeps the full year
+  });
+
+  test("yoy-uses-full-year-once-finished", async ({ page }) => {
+    await open(page, "2027-01-01T09:00:00", DATA);
+    await expect(page.locator("#cmpSubtitle")).not.toContainText("same period");
+    await expect(page.locator("#cmpTable tbody tr").last().locator("td").nth(1)).toHaveText("-280.0 km-70.0%");
+  });
+
+  test("fastest-speed-counts-runs-from-5-km", async ({ page }) => {
+    await open(page, "2026-06-15T12:00:00", [
+      act("r1", "2026-03-01", 6, { sport_type: "Run", moving_time: 1800 }),
+      act("r2", "2026-03-05", 3, { sport_type: "Run", moving_time: 600 }),
+      act("b1", "2026-03-06", 10, { moving_time: 900 }),
+    ]);
+    expect(await getRecVal(page, "Fastest avg speed")).toBeNull(); // 10 km ride is too short
+    await page.selectOption("#sportSel", "Run");
+    expect(await getRecVal(page, "Fastest avg speed")).toBe("12.0 km/h");
+    await page.selectOption("#top10Sel", "avg_speed");
+    await expect(page.locator("#top10Table tbody tr")).toHaveCount(1);
+  });
+});

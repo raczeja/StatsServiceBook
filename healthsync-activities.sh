@@ -679,6 +679,7 @@ for _hs in "$LIBDIR/strava-my-html-dashboard.sh" \
             "$LIBDIR/strava-my-html-detail.sh" \
             "$LIBDIR/strava-my-html-bike.sh" \
             "$LIBDIR/strava-my-html-stats.sh" \
+            "$LIBDIR/strava-my-html-year.sh" \
             "$LIBDIR/strava-my-html-heatmap.sh" \
             "$LIBDIR/strava-my-html-data-quality.sh" \
             "$LIBDIR/strava-render-pages.sh" \
@@ -778,7 +779,7 @@ log "wrote $WEB_DIR/activities.json ($TOTAL activities)"
 # shellcheck disable=SC1090
 . "$LIBDIR/strava-render-pages.sh"
 
-log "wrote $WEB_DIR/index.html, $WEB_DIR/activity.html, $WEB_DIR/bike.html, $WEB_DIR/stats.html"
+log "wrote $WEB_DIR/index.html, $WEB_DIR/activity.html, $WEB_DIR/bike.html, $WEB_DIR/stats.html, $WEB_DIR/year.html"
 
 # Heatmap last — GPX scan is slow on flash storage; fast pages are already served.
 # shellcheck disable=SC1090

@@ -17,7 +17,7 @@ var LEAFLET = [
 ];
 // Same-origin shell; entries that do not exist for this scope (e.g. activity.html
 // in the club leaderboard dir) are simply skipped.
-var SHELL = ['./', 'index.html', 'activity.html', 'bike.html', 'stats.html', 'heatmap.html',
+var SHELL = ['./', 'index.html', 'activity.html', 'bike.html', 'stats.html', 'year.html', 'heatmap.html',
   'data-quality.html', 'offline.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'activities.json', 'heatmap.json', 'drive-status.json',
   '/cgi-bin/bike-service', '/cgi-bin/bike-assign', '/cgi-bin/ride-goals'];
 // My Activities (/strava/me/) links to the club leaderboard one level up. That page is

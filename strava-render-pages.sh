@@ -1,5 +1,5 @@
 # strava-render-pages.sh — sourced by strava-my-activities.sh and healthsync-activities.sh.
-# Renders the four main HTML pages (dashboard, detail, bike, stats) by sourcing
+# Renders the main HTML pages (dashboard, detail, bike, stats, year in review, …) by sourcing
 # their respective helpers in order. The heatmap is always sourced separately
 # at the end of each caller (GPX scan is slow; placement differs per script).
 # Variables required from caller: WEB_DIR, plus STRAVA_LIBDIR (strava-my-activities)
@@ -13,6 +13,8 @@
 . "${STRAVA_LIBDIR:-$LIBDIR}/strava-my-html-bike.sh"
 # shellcheck disable=SC1090
 . "${STRAVA_LIBDIR:-$LIBDIR}/strava-my-html-stats.sh"
+# shellcheck disable=SC1090
+. "${STRAVA_LIBDIR:-$LIBDIR}/strava-my-html-year.sh"
 # shellcheck disable=SC1090
 . "${STRAVA_LIBDIR:-$LIBDIR}/strava-my-html-data-quality.sh"
 # shellcheck disable=SC1090

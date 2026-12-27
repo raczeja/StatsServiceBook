@@ -128,7 +128,7 @@ svg.bar{width:100%;display:block}
 <div id="pbar"></div>
 <div id="tip"></div>
 <div id="hdr" style="display:flex;align-items:center;gap:.6rem;margin-bottom:.25rem"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><defs><clipPath id="clip"><circle cx="32" cy="32" r="30"/></clipPath><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2a2a2a"/><stop offset="100%" stop-color="#111111"/></linearGradient></defs><circle cx="32" cy="32" r="32" fill="url(#bg)"/><g clip-path="url(#clip)"><polygon points="4,46 13,46 19,32 25,40 32,18 39,32 45,25 51,32 60,32 60,56 4,56" fill="#fc4c02" fill-opacity="0.15"/><polyline points="4,46 13,46 19,32 25,40 32,18 39,32 45,25 51,32 60,32" fill="none" stroke="#fc4c02" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="46" r="2.5" fill="#fc4c02"/><circle cx="60" cy="32" r="2.5" fill="#fc4c02"/></g><path d="M43,13 Q50,7 57,13" fill="none" stroke="#fc4c02" stroke-width="1.8" stroke-linecap="round" opacity="0.45"/><path d="M46,17 Q50,13 54,17" fill="none" stroke="#fc4c02" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><circle cx="50" cy="21" r="2.2" fill="#fc4c02"/><circle cx="32" cy="32" r="31" fill="none" stroke="#fc4c02" stroke-width="0.8" stroke-opacity="0.35"/></svg><h1 style="margin:0">My Stats</h1><button id="theme-tog">🌙</button></div>
-<div class="nav"><a href="index.html">&#8592; My Activities</a> <a href="bike.html">🔧 Bike service</a> <a href="heatmap.html">&#128506; Heatmap</a> <a href="data-quality.html">&#128203; Data completeness</a> <a href="settings.html">&#9881; Settings</a> <a id="leaderboard-link" href="../" style="display:none">🏆 Club leaderboard</a></div>
+<div class="nav"><a href="index.html">&#8592; My Activities</a> <a href="bike.html">🔧 Bike service</a> <a href="year.html">🎉 Year in review</a> <a href="heatmap.html">&#128506; Heatmap</a> <a href="data-quality.html">&#128203; Data completeness</a> <a href="settings.html">&#9881; Settings</a> <a id="leaderboard-link" href="../" style="display:none">🏆 Club leaderboard</a></div>
 <div class="meta" id="meta">Loading…</div>
 
 <div class="filters">
@@ -177,7 +177,7 @@ svg.bar{width:100%;display:block}
 </div>
 
 <div class="sec" data-sid="comparison">
-<h2>Year comparison <span class="muted" style="font-size:.78rem;font-weight:400;text-transform:none">&mdash; km per month</span></h2>
+<h2>Year comparison <span id="cmpSubtitle" class="muted" style="font-size:.78rem;font-weight:400;text-transform:none">&mdash; km per month</span></h2>
 <div id="cmpTable"></div>
 </div>
 
@@ -374,6 +374,10 @@ function activityHrEffort(a){
   return estimate>0?{score:estimate, source:"Estimated from average HR"}:null;
 }
 
+// Shortest activity that counts for "fastest avg speed": 20 km for rides, 5 km
+// for everything else (same thresholds as the club leaderboard).
+function minFastKm(st){ return /ride|cycl/i.test(st||"")?20:5; }
+
 // ---- personal records -------------------------------------------------------
 function computeRecords(acts){
   var longest=null, longest_t=null, most_e=null, fastest=null, max_spd=null;
@@ -391,7 +395,7 @@ function computeRecords(acts){
     if(!longest   ||km>longest.km)   longest  ={km:km,s:s,e:e,date:a.date,name:a.name,id:a.id};
     if(!longest_t ||s>longest_t.s)   longest_t={km:km,s:s,  date:a.date,name:a.name,id:a.id};
     if(!most_e    ||e>most_e.e)      most_e   ={km:km,s:s,e:e,date:a.date,name:a.name,id:a.id};
-    if(km>=20){
+    if(km>=minFastKm(a.sport_type)){
       var spd=s>0?(km/s)*3600:0;
       if(!fastest||spd>fastest.spd)  fastest  ={spd:spd,km:km,date:a.date,name:a.name,id:a.id};
     }
@@ -471,7 +475,7 @@ var TOP10_METRICS = [
    fmt:function(v){return fmtH(v);}},
   {id:'elevation', label:'Elevation',     fn:function(a){return a.total_elevation_gain||0;},
    fmt:function(v){return fmtInt(Math.round(v))+' m';}},
-  {id:'avg_speed', label:'Avg speed',     fn:function(a){var km=(a.distance||0)/1000,s=a.moving_time||0;return (km>=20&&s>0)?km/s*3600:0;},
+  {id:'avg_speed', label:'Avg speed',     fn:function(a){var km=(a.distance||0)/1000,s=a.moving_time||0;return (km>=minFastKm(a.sport_type)&&s>0)?km/s*3600:0;},
    fmt:function(v){return v.toFixed(1)+' km/h';}},
   {id:'max_speed', label:'Max speed',     fn:function(a){return (a.max_speed||0)*3.6;},
    fmt:function(v){return v.toFixed(1)+' km/h';}},
@@ -1142,13 +1146,25 @@ function render(){
       return "c4";
     }
     var cmpCurY=cmpYears[0], cmpPrevY=cmpYears[1];
+    // While the newest year is still running, YoY compares it with the previous
+    // year only up to today's date; the year columns keep the full totals.
+    var cmpCut=todayStr().slice(5), cmpPartial=cmpCurY===curY&&cmpCut!=="12-31";
+    var cmpPrevYoy=cmpData[cmpPrevY];
+    if(cmpPartial){
+      cmpPrevYoy=[0,0,0,0,0,0,0,0,0,0,0,0];
+      filterYear(f,cmpPrevY).forEach(function(a){
+        if(a.date.slice(5)<=cmpCut) cmpPrevYoy[+a.date.slice(5,7)-1]+=(a.distance||0)/1000;
+      });
+    }
+    document.getElementById("cmpSubtitle").textContent="— km per month"+
+      (cmpPartial?" · YoY vs the same period of "+cmpPrevY+" (to "+(+cmpCut.slice(3))+" "+MONTHS_S[curMo]+")":"");
     var cmpHead='<tr><th>Month</th><th>YoY</th>'+cmpYears.map(function(y){return '<th>'+y+'</th>';}).join("")+'</tr>';
     var cmpRows=MONTHS_S.map(function(mo,i){
       var cells=cmpYears.map(function(y){
         var v=cmpData[y][i];
         return '<td class="num '+heatCls(v)+'">'+(v?fmtKmD(v):'—')+'</td>';
       }).join("");
-      var vCur=cmpData[cmpCurY][i], vPrev=cmpData[cmpPrevY][i];
+      var vCur=cmpData[cmpCurY][i], vPrev=cmpPrevYoy[i];
       var isFuture=cmpCurY===curY&&i>curMo;
       var yoyCell;
       if(isFuture||(!vCur&&!vPrev)){
@@ -1164,13 +1180,15 @@ function render(){
     }).join("");
     var cmpTots=cmpYears.map(function(y){return cmpData[y].reduce(function(s,v){return s+(v||0);},0);});
     var cmpTotCells=cmpYears.map(function(y,i){return '<td class="num"><strong>'+fmtKmD(cmpTots[i])+'</strong></td>';}).join("");
-    var tD=cmpTots[0]-cmpTots[1], tSign=tD>=0?'+':'', tCls=tD>0?'yoy-pos':tD<0?'yoy-neg':'';
-    var tPct=cmpTots[1]>0?(tD/cmpTots[1]*100):0;
+    var cmpPrevTot=cmpPrevYoy.reduce(function(s,v){return s+v;},0);
+    var tD=cmpTots[0]-cmpPrevTot, tSign=tD>=0?'+':'', tCls=tD>0?'yoy-pos':tD<0?'yoy-neg':'';
+    var tPct=cmpPrevTot>0?(tD/cmpPrevTot*100):0;
     var cmpTotYoy='<td class="num '+tCls+'" style="line-height:1.5"><strong>'+tSign+fmtKmD(tD)+' km</strong><br>'+tSign+tPct.toFixed(1)+'%</td>';
     var cmpTotRow='<tr style="border-top:2px solid var(--border-2)"><td><strong>Total</strong></td>'+cmpTotYoy+cmpTotCells+'</tr>';
     document.getElementById("cmpTable").innerHTML=
       '<table class="cmp"><thead>'+cmpHead+'</thead><tbody>'+cmpRows+cmpTotRow+'</tbody></table>';
   } else {
+    document.getElementById("cmpSubtitle").textContent="— km per month";
     document.getElementById("cmpTable").innerHTML=
       '<div class="empty">Need at least 2 years of data for comparison.</div>';
   }
@@ -1320,7 +1338,11 @@ function load(keep){
       DATA=d; ALL_ACTS=(d.activities||[]);
       ATHLETE_AGE=Number(d.athleteAge)||0;
       var curY=String(new Date().getFullYear());
-      selYear=curY;
+      // Always offer the current year (so its goal can be set), but until it has an
+      // activity open on the newest year that does — otherwise 1 January is blank.
+      var ys=sortedYears(ALL_ACTS);
+      selYear=ys.length&&ys.indexOf(curY)<0?ys[0]:curY;
+      if(ys.indexOf(curY)<0) ys.unshift(curY);
 
       // Sport selector: sorted by total distance, Ride first if present
       var sportDist={};
@@ -1338,15 +1360,14 @@ function load(keep){
       document.getElementById("sportSel").value=selSport;
 
       // Year selector
-      var ys=sortedYears(ALL_ACTS);
       var yOpts='<option value="all">All years</option>'+
-        ys.map(function(y){ return '<option value="'+y+'"'+(y===curY?' selected':'')+'>'+y+'</option>'; }).join("");
+        ys.map(function(y){ return '<option value="'+y+'"'+(y===selYear?' selected':'')+'>'+y+'</option>'; }).join("");
       document.getElementById("yearSel").innerHTML=yOpts;
-      document.getElementById("yearSel").value=curY;
+      document.getElementById("yearSel").value=selYear;
 
       // Default selMonth to the most recent month with activity for the primary sport
-      // in the current year; fall back to current calendar month if none found.
-      var _curYN=+curY, _latestMo=-1;
+      // in the selected year; fall back to current calendar month if none found.
+      var _curYN=+selYear, _latestMo=-1;
       ALL_ACTS.forEach(function(a){
         if(a.sport_type===selSport&&a.date&&+a.date.slice(0,4)===_curYN){
           var m=+a.date.slice(5,7)-1;

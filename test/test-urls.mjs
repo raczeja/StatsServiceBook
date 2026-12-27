@@ -8,6 +8,7 @@ export const URLS = {
   clubMonthly: `http://${HOST}:${PORT}/strava/monthly.html`,
   dash: `${BASE}/index.html`,
   stats: `${BASE}/stats.html`,
+  year: `${BASE}/year.html`,
   heatmap: `${BASE}/heatmap.html`,
   dataQuality: `${BASE}/data-quality.html`,
   activity: `${BASE}/activity.html?id=18784255013`,

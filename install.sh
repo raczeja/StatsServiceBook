@@ -81,6 +81,8 @@ cp "$SRC_DIR/strava-my-html-bike.sh"     "$R/usr/bin/strava-my-html-bike.sh"
 chmod 0644 "$R/usr/bin/strava-my-html-bike.sh"
 cp "$SRC_DIR/strava-my-html-stats.sh"    "$R/usr/bin/strava-my-html-stats.sh"
 chmod 0644 "$R/usr/bin/strava-my-html-stats.sh"
+cp "$SRC_DIR/strava-my-html-year.sh"     "$R/usr/bin/strava-my-html-year.sh"
+chmod 0644 "$R/usr/bin/strava-my-html-year.sh"
 cp "$SRC_DIR/strava-my-html-heatmap.sh" "$R/usr/bin/strava-my-html-heatmap.sh"
 chmod 0644 "$R/usr/bin/strava-my-html-heatmap.sh"
 cp "$SRC_DIR/strava-my-html-data-quality.sh" "$R/usr/bin/strava-my-html-data-quality.sh"
@@ -236,7 +238,7 @@ touch "$R/etc/sysupgrade.conf"
 for _p in \
     "$BIN" "$BIN_ME" "$BIN_HS" "$BIN_GUARD" "$BIN_EMAIL" "$BIN_EMAIL_WEEKLY" "$BIN_EMAIL_YEARLY" \
     /usr/bin/strava-lib.sh /usr/bin/strava-my-html-dashboard.sh /usr/bin/strava-my-html-detail.sh \
-    /usr/bin/strava-my-html-bike.sh /usr/bin/strava-my-html-stats.sh /usr/bin/strava-my-html-heatmap.sh \
+    /usr/bin/strava-my-html-bike.sh /usr/bin/strava-my-html-stats.sh /usr/bin/strava-my-html-year.sh /usr/bin/strava-my-html-heatmap.sh \
     /usr/bin/strava-my-html-data-quality.sh /usr/bin/strava-my-html-settings.sh /usr/bin/strava-apply-paths /usr/share/strava-config /usr/bin/strava-my-feed-api.sh /usr/bin/strava-my-feed-scrape.sh \
     /usr/bin/strava-my-detail-backfill.sh /usr/bin/strava-my-bike-alert.sh /usr/bin/strava-render-pages.sh \
     /usr/bin/strava-leaderboard-html.sh /usr/bin/healthsync-fit-import.sh /usr/bin/strava-offline.sh \

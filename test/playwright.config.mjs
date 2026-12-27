@@ -25,6 +25,7 @@ const PARALLEL_SPECS = [
   "**/heatmap.spec.mjs",
   "**/mobile.spec.mjs",
   "**/offline.spec.mjs",
+  "**/year.spec.mjs",
 ];
 
 // Allow overriding with a system Chrome when bundled Chromium can't be downloaded

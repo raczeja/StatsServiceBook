@@ -26,6 +26,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 | **My Activities**     | `/strava/me/`                  | Sortable activity table with year/month/sport filters, bests strip, and monthly bar charts                   |
 | **Activity detail**   | `/strava/me/activity.html`     | Stat cards, interactive route map (Leaflet + OSM), GPX download when a local track is available, per-km splits, elevation, HR, cadence, temperature charts, gradient-distribution donut |
 | **Personal stats**    | `/strava/me/stats.html`        | Aggregate KPIs, personal records, Top 10 leaderboard per metric, year-over-year heatmap, sport breakdown     |
+| **Year in review**    | `/strava/me/year.html`         | One year at a glance: totals vs the previous year, activity calendar, cumulative chart with goal line, highlights, milestones, weather, km per bike |
 | **Activity heatmap**  | `/strava/me/heatmap.html`      | Full-viewport Leaflet heat overlay of all GPS routes; period + sport-type filter                             |
 card for synch is also not updated when Sync C| **Data completeness** | `/strava/me/data-quality.html` | Missing GPS/HR/detail audit, per-source sync health, Sync now buttons, email status + manual send, cookie management |
 | **Settings**          | `/strava/me/settings.html`     | Edit all three config files from the browser (secrets masked but editable); generated from the shipped config templates, so new options appear automatically; hide sources you don't use |
@@ -80,11 +81,21 @@ card for synch is also not updated when Sync C| **Data completeness** | `/strava
 
 **Personal stats**
 
-- KPI cards, year overview table, monthly breakdown chart, year-over-year km/month heatmap
+- KPI cards, year overview table, monthly breakdown chart, year-over-year km/month heatmap (while the year is running, YoY compares with the same period of the previous year)
 - **Annual Goals** — set a yearly Ride distance target; progress and year-end projection with monthly and weekly targets distributed by the previous year's activity pattern (equal split when no history is available)
-- **Personal records** — longest ride, most climbing, fastest avg speed, max speed, best VAM, most power, most energy (kJ), most steps (Walk/Hike), best week, best month by km and by count, longest streak — follows the selected year and sport filters; each record links to the activity
+- **Personal records** — longest ride, most climbing, fastest avg speed (rides from 20 km, other sports from 5 km), max speed, best VAM, most power, most energy (kJ), most steps (Walk/Hike), best week, best month by km and by count, longest streak — follows the selected year and sport filters; each record links to the activity
 - **Top 10 leaderboard** — ranked table of your top 10 activities for a chosen metric (Distance, Moving time, Elevation, Avg speed, Max speed, Power, Work, VAM, Longest climb, Steps); dropdown to switch metric; default is Longest climb; respects sport + year filters; each row links to the activity detail page
 - **Month ‹/› navigation** — when a past year is selected, prev/next buttons let you browse month by month without opening the dropdown
+
+**Year in review** (linked from Personal stats)
+
+- Year and sport selectors; opens on the newest year with data, so in early January it shows the year that just ended
+- **Year in numbers** — distance, moving time, elevation, activities and active days, each compared with the previous year (the same period while the year is running), plus the share of a trip around the Earth and Everest equivalents
+- **Activity calendar** — one square per day, shaded by km; click a day to open its longest activity
+- **Distance through the year** — cumulative km against up to three previous years and, for Ride, the annual goal line; also available as a table
+- **Highlights and milestones** — longest, fastest and hilliest activity, best week and month, longest streak, and the dates you passed 100, 250, 500, 1000, 2500, 5000 km and so on
+- **Weather and bikes** — coldest, hottest and wettest day out, activities on rainy days, and km per bike
+- Everything is computed in the browser from `activities.json` — no extra config
 
 **Activity heatmap**
 

@@ -27,6 +27,7 @@ const PAGES = [
   { name: "monthly-top3",         url: `http://${HOST}:${PORT}/strava/monthly.html`, dark: false },
   { name: "my-activities",        url: `${BASE}/index.html`,                       dark: false },
   { name: "stats",                url: `${BASE}/stats.html`,                       dark: false },
+  { name: "year",                 url: `${BASE}/year.html`,                        dark: false },
   { name: "heatmap",              url: `${BASE}/heatmap.html`,                     dark: false },
   { name: "activity-detail",      url: `${BASE}/activity.html?id=magene-2026-07-12-50671559`, dark: false },
   { name: "bike-service",         url: `${BASE}/bike.html`,                        dark: false },
@@ -35,6 +36,7 @@ const PAGES = [
   // Dark mode variants
   { name: "my-activities-dark",   url: `${BASE}/index.html`,                       dark: true  },
   { name: "stats-dark",           url: `${BASE}/stats.html`,                       dark: true  },
+  { name: "year-dark",            url: `${BASE}/year.html`,                        dark: true  },
   { name: "activity-detail-dark", url: `${BASE}/activity.html?id=magene-2026-07-12-50671559`, dark: true  },
   { name: "bike-service-dark",    url: `${BASE}/bike.html`,                        dark: true  },
 ];
