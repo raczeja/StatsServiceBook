@@ -9,9 +9,10 @@
 # @type: select(api|scrape)
 #STRAVA_MY_SOURCE="api"
 
-# Strava REST API base URL (api mode). Default: www.strava.com/api/v3 until
-# 2027-01-04, api-v3.strava.com from that date. Override only to force one.
-#STRAVA_API_BASE="https://api-v3.strava.com"
+# Strava REST API base URL (api mode). Default: https://www.strava.com/api/v3.
+# Strava plans to move it to https://v3.api.strava.com in early 2027 (date not
+# announced yet). Set that here only once Strava confirms the new host is live.
+#STRAVA_API_BASE="https://www.strava.com/api/v3"
 
 # --- Required for STRAVA_MY_SOURCE=api (Strava API application) -------------
 # Same app credentials as the leaderboard (same client ID/secret/token).

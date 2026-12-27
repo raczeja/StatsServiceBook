@@ -6350,6 +6350,26 @@ _sr_run my '' '' ''
 assert_eq "$S" "my-missing-vars-skipped-not-error" "$_sr_rc" "0"
 
 
+# ── strava-api-base ───────────────────────────────────────────────────────────
+# The API host must never change by date alone: Strava cancelled api-v3.strava.com
+# (announced for 2027-01-04), so a clock past that day must keep the current URL.
+S="strava-api-base"
+_sab_default="$(
+    date() { echo 20270601; }
+    unset STRAVA_API_BASE
+    . /usr/bin/strava-lib.sh
+    resolve_strava_api_base
+    printf '%s' "$STRAVA_API_BASE"
+)"
+assert_eq "$S" "default-does-not-switch-by-date" "$_sab_default" "https://www.strava.com/api/v3"
+_sab_override="$(
+    . /usr/bin/strava-lib.sh
+    STRAVA_API_BASE="https://v3.api.strava.com"
+    resolve_strava_api_base
+    printf '%s' "$STRAVA_API_BASE"
+)"
+assert_eq "$S" "config-override-wins" "$_sab_override" "https://v3.api.strava.com"
+
 # ── summary ───────────────────────────────────────────────────────────────────
 
 if [ -n "$JUNIT_OUT" ]; then
