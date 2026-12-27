@@ -2874,19 +2874,19 @@ S="yearly-email-athlete-stats"
 printf '%s\n' \
     '{"firstSeen":"2024-06-10","firstname":"Import","lastname":"Day","distance":99000,"moving_time":36000,"sport_type":"Run"}' \
     '{"firstSeen":"2024-07-01","firstname":"Ada","lastname":"A","distance":10000,"moving_time":3600,"sport_type":"Run"}' \
-    '{"firstSeen":"2025-03-01","firstname":"Ada","lastname":"A","distance":20000,"moving_time":7200,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-03-01","firstname":"Ada","lastname":"A","distance":20000,"moving_time":7200,"sport_type":"Run","total_elevation_gain":450}' \
     '{"firstSeen":"2025-07-06","firstname":"Ada","lastname":"A","distance":10000,"moving_time":3600,"sport_type":"Run"}' \
-    '{"firstSeen":"2025-07-07T06:00:00Z","firstname":"Ada","lastname":"A","distance":21100,"moving_time":7200,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-07T06:00:00Z","firstname":"Ada","lastname":"A","distance":21100,"moving_time":7200,"sport_type":"Run","total_elevation_gain":1234.4}' \
     '{"firstSeen":"2025-07-14","firstname":"Ada","lastname":"A","distance":5000,"moving_time":1200,"sport_type":"Run"}' \
     '{"firstSeen":"2025-07-07","firstname":"Bea","lastname":"B","distance":1500,"moving_time":300,"sport_type":"Run"}' \
-    '{"firstSeen":"2025-07-13","firstname":"Bea","lastname":"B","distance":42200,"moving_time":15000,"sport_type":"Run"}' \
+    '{"firstSeen":"2025-07-13","firstname":"Bea","lastname":"B","distance":42200,"moving_time":15000,"sport_type":"Run","total_elevation_gain":800}' \
     '{"firstSeen":"2025-08-01","firstname":"Cy","lastname":"C","distance":260000,"moving_time":100000,"sport_type":"Run"}' \
     > "$_qtr_state/activities_101.ndjson"
 printf '%s\n' \
-    '{"firstSeen":"2025-07-01","firstname":"Dee","lastname":"D","distance":60000,"moving_time":7200,"sport_type":"Ride"}' \
+    '{"firstSeen":"2025-07-01","firstname":"Dee","lastname":"D","distance":60000,"moving_time":7200,"sport_type":"Ride","total_elevation_gain":900}' \
     '{"firstSeen":"2025-07-02","firstname":"Dee","lastname":"D","distance":10000,"moving_time":900,"sport_type":"Ride"}' \
     '{"firstSeen":"2025-07-04","firstname":"Dee","lastname":"D","distance":55000,"moving_time":20000,"sport_type":"Run"}' \
-    '{"firstSeen":"2025-08-01","firstname":"Eli","lastname":"E","distance":300000,"moving_time":40000,"sport_type":"Ride"}' \
+    '{"firstSeen":"2025-08-01","firstname":"Eli","lastname":"E","distance":300000,"moving_time":40000,"sport_type":"Ride","total_elevation_gain":900}' \
     > "$_qtr_state/activities_202.ndjson"
 for _yas_year in 2025 2024; do
     STRAVA_CONFIG="$_qtr_email_dir/config" \
@@ -2917,6 +2917,9 @@ assert_eq "$S" "streak-omits-single-week" "$(_yas_has "$_yas_run" 'Bea B |1 acti
 assert_eq "$S" "streak-hidden-when-nobody-has-one" "$(_yas_has "$_yas_ride" 'Consistency')" "no"
 assert_eq "$S" "long-runs-thresholds" "$(_yas_has "$_yas_run" 'Long runs|&#128207; Ada A|3&times; 10+ km &middot; 1&times; 21+ km|&#128207; Bea B|1&times; 10+ km &middot; 1&times; 21+ km &middot; 1&times; 42+ km|')" "yes"
 assert_eq "$S" "long-rides-ignore-other-sports" "$(_yas_has "$_yas_ride" 'Dee D|1&times; 50+ km|')" "yes"
+assert_eq "$S" "climbs-one-per-athlete-ranked" "$(_yas_has "$_yas_run" 'Biggest climbs in one activity|&#127956; Ada A |2025-07-07 &middot; Run &middot; 21.1 km|1 234 m|&#127956; Bea B |2025-07-13 &middot; Run &middot; 42.2 km|800 m|Best month')" "yes"
+assert_eq "$S" "climbs-tie-sorted-by-name" "$(_yas_has "$_yas_ride" 'Dee D |2025-07-01 &middot; Ride &middot; 60 km|900 m|&#127956; Eli E |2025-08-01 &middot; Ride &middot; 300 km|900 m|')" "yes"
+assert_eq "$S" "climbs-hidden-without-elevation" "$(_yas_has "$_yas_24" 'Biggest climbs')" "no"
 assert_eq "$S" "best-month-ranked" "$(_yas_has "$_yas_run" 'Best month per athlete|&#128197; Cy C |Aug|260 km|&#128197; Bea B |Jul|44 km|&#128197; Ada A |Jul|36 km|')" "yes"
 assert_eq "$S" "milestone-run-club" "$(_yas_has "$_yas_run" 'Cy C reached |250 km')" "yes"
 assert_eq "$S" "milestone-ride-club-keeps-1000" "$(_yas_has "$_yas_ride" 'reached |')" "no"

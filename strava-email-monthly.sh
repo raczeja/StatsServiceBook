@@ -23,8 +23,8 @@
 #     Content: one block per club — club totals (km / acts / elevation /
 #              athletes / avg km/h), top-5 athletes ranked by distance,
 #              single-activity highlights (with dates), a Year in Review
-#              (Earth/Everest, km-per-month bars, month champions,
-#              milestones), then that club's annual podium-points Top 5.
+#              (Earth/Everest, km-per-month bars, month champions, biggest
+#              single-activity climbs, milestones), then that club's annual podium-points Top 5.
 #
 # SMTP settings come from /etc/strava-leaderboard.conf (shared by all modes).
 # The script is a no-op when the relevant email vars are not configured.
@@ -875,7 +875,8 @@ for club_id in $CLUB_IDS; do
         fi
 
         # Year in Review data: Earth/Everest, monthly km, previous-year comparison,
-        # champions, week streaks, long distances, best months, milestones.
+        # champions, week streaks, long distances, biggest climbs, best months,
+        # milestones.
         # The comparison uses the same calendar window in both years and is emitted
         # only when the previous year has activities in it. The first day of the
         # store is left out: the initial import stamps older activities with it.
@@ -945,6 +946,7 @@ for club_id in $CLUB_IDS; do
                wk: (map((.firstSeen // "") | select(length >= 10) | weekno) | unique),
                long: (map(select((.sport_type | sportFamily) as $f | $f == null or $f == $fam) | (.distance // 0)) as $ds
                       | $lt | map(. as $t | $ds | map(select(. >= $t * 1000)) | length)),
+               climb: (sort_by([-(.total_elevation_gain // 0), (.firstSeen // "")]) | .[0]),
                best: (group_by((.firstSeen // "")[0:7])
                       | map({m: (.[0].firstSeen[5:7] | tonumber), d: (map(.distance // 0) | add // 0)}) | sort_by([-.d, .m]) | .[0])
              })) as $ppl |
@@ -952,6 +954,8 @@ for club_id in $CLUB_IDS; do
                | sort_by([-.st, -(.wk | length), (.name | ascii_downcase)]) | .[0:5]) as $streaks |
             ($ppl | map(select(.long[0] > 0))
                | sort_by([-.long[0], -.long[1], -.long[2], (.name | ascii_downcase)]) | .[0:5]) as $longs |
+            ($ppl | map(select((.climb.total_elevation_gain // 0) > 0))
+               | sort_by([-.climb.total_elevation_gain, (.name | ascii_downcase)]) | .[0:5]) as $climbs |
             ($ppl | map(select(.best.d > 0)) | sort_by([-.best.d, (.name | ascii_downcase)])) as $bests |
             (($year | tonumber) - 1 | tostring) as $py |
             ($store | map((.firstSeen // "") | select(length >= 10) | .[0:10]) | min // "") as $first |
@@ -987,6 +991,9 @@ for club_id in $CLUB_IDS; do
             ($streaks[] | ["streak", (.name | @html), (.st | tostring), (.wk | length | tostring)] | @tsv),
             ($longs[] | . as $p | ["long", $fam, ($p.name | @html),
                ([range(0; 3) | select($p.long[.] > 0) | "\($p.long[.])&times; \($lt[.])+ km"] | join(" &middot; "))] | @tsv),
+            ($climbs[] | ["climb", (.name | @html), (.climb.total_elevation_gain | round | fmtint),
+               ([.climb.firstSeen[0:10], (.climb.sport_type // "" | @html), ((.climb.distance // 0) / 1000 | fmtkm) + " km"]
+                | map(select(length > 0)) | join(" &middot; "))] | @tsv),
             ($bests[0:8][] | ["best", (.name | @html), (.best.d / 1000 | round | fmtint), $mn[.best.m - 1]] | @tsv),
             (if ($bests | length) > 8 then (["bestmore", (($bests | length) - 8 | tostring)] | @tsv) else empty end),
             ([$ct[] | select($st.chit[tostring] != null) | ["club", (. | fmtint), $st.chit[tostring]]] | .[-3:][] | @tsv),
@@ -1133,6 +1140,11 @@ for club_id in $CLUB_IDS; do
                     long)
                         _yr_switch "$([ "$_y1" = "run" ] && printf 'Long runs' || printf 'Long rides')"
                         printf '<tr>\n<td %s>&#128207; %s</td>\n<td %s>%s</td>\n</tr>\n' "$_LD" "$_y2" "$_LDR" "$_y3" >> "$BODY"
+                        ;;
+                    climb)
+                        _yr_switch "Biggest climbs in one activity"
+                        printf '<tr>\n<td %s>&#127956; %s <span style="color:#888888;font-size:10px">%s</span></td>\n<td %s><b style="color:#222222">%s m</b></td>\n</tr>\n' \
+                            "$_LD" "$_y1" "$_y3" "$_LDR" "$_y2" >> "$BODY"
                         ;;
                     best)
                         _yr_switch "Best month per athlete"

@@ -483,27 +483,27 @@ test.describe("club-year-review-stats", () => {
     await page.evaluate(() => {
       const club = (id, name, sport, rows) => ({
         clubId: id, club: { name, sport_type: sport },
-        activities: rows.map(([date, firstname, lastname, distance, moving_time, sport_type]) =>
-          ({ date, firstname, lastname, distance, moving_time, sport_type })),
+        activities: rows.map(([date, firstname, lastname, distance, moving_time, sport_type, total_elevation_gain]) =>
+          ({ date, firstname, lastname, distance, moving_time, sport_type, total_elevation_gain })),
       });
       const runs = [
         ["2024-06-10","Import","Day",99000,36000,"Run"],
         ["2024-07-01","Ada","A",10000,3600,"Run"],
-        ["2025-03-01","Ada","A",20000,7200,"Run"],
+        ["2025-03-01","Ada","A",20000,7200,"Run",450],
         ["2025-07-06","Ada","A",10000,3600,"Run"],
-        ["2025-07-07T06:00:00Z","Ada","A",21100,7200,"Run"],
+        ["2025-07-07T06:00:00Z","Ada","A",21100,7200,"Run",1234.4],
         ["2025-07-14","Ada","A",5000,1200,"Run"],
         ["2025-07-07","Bea","B",1500,300,"Run"],
-        ["2025-07-13","Bea","B",42200,15000,"Run"],
+        ["2025-07-13","Bea","B",42200,15000,"Run",800],
         ["2025-08-01","Cy","C",260000,100000,"Run"],
       ];
       const rides = [
-        ["2025-07-01","Dee","D",60000,7200,"Ride"],
+        ["2025-07-01","Dee","D",60000,7200,"Ride",900],
         ["2025-07-02","Dee","D",10000,900,"Ride"],
         ["2025-07-04","Dee","D",55000,20000,"Run"],
-        ["2025-08-01","Eli","E",300000,40000,"Ride"],
+        ["2025-08-01","Eli","E",300000,40000,"Ride",900],
       ];
-      const many = Array.from({ length: 10 }, (_, i) => ["2025-05-01", "Member" + i, "M", 1000 * (i + 1), 600, "Run"]);
+      const many = Array.from({ length: 10 }, (_, i) => ["2025-05-01", "Member" + i, "M", 1000 * (i + 1), 600, "Run", 10 * (i + 1)]);
       DATA.clubs = [club("1", "Run Club", "running", runs), club("2", "Cycle Club", "cycling", rides), club("3", "Big Club", null, many)];
       render(new Date(2026, 0, 1));
     });
@@ -560,6 +560,22 @@ test.describe("club-year-review-stats", () => {
     const rides = await items("Cycle Club", ".yr-long");
     expect(rides[1]).toContain("Dee D — 1× 50+ km");
     expect(rides[0]).toContain("Eli E — 1× 50+ km · 1× 100+ km · 1× 150+ km");
+  });
+
+  test("biggest-climbs-one-per-athlete-top-five", async () => {
+    const strip = (list) => list.map((t) => t.replace(/^\S+ /, ""));
+    expect(strip(await items("Run Club", ".yr-climbs"))).toEqual([
+      "Ada A — 1 234 m 7 Jul · Run · 21.1 km", "Bea B — 800 m 13 Jul · Run · 42.2 km",
+    ]);
+    expect(strip(await items("Cycle Club", ".yr-climbs"))).toEqual([
+      "Dee D — 900 m 1 Jul · Ride · 60.0 km", "Eli E — 900 m 1 Aug · Ride · 300.0 km",
+    ]);
+    const big = await items("Big Club", ".yr-climbs");
+    expect(big).toHaveLength(5);
+    expect(big[0]).toContain("Member9 M — 100 m");
+    await page.selectOption("#yr-select", "2024");
+    expect(await page.locator(".yr-climbs").count()).toBe(0);
+    await page.selectOption("#yr-select", "2025");
   });
 
   test("best-month-per-athlete", async () => {

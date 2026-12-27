@@ -912,6 +912,15 @@ function longDistances(people,family){
   }).filter(function(p){return p.counts[0]>0;})
     .sort(function(a,b){return b.counts[0]-a.counts[0]||b.counts[1]-a.counts[1]||b.counts[2]-a.counts[2]||byName(a,b);}).slice(0,5);
 }
+// Each athlete's single activity with the most elevation gain (earliest on a tie).
+function biggestClimbs(people){
+  function gain(a){return Number(a.total_elevation_gain)||0;}
+  return people.map(function(p){
+    var top=p.acts.slice().sort(function(a,b){return gain(b)-gain(a)||String(a.date).localeCompare(String(b.date));})[0];
+    return {firstname:p.firstname,lastname:p.lastname,act:top,elev:gain(top)};
+  }).filter(function(p){return p.elev>0;})
+    .sort(function(a,b){return b.elev-a.elev||byName(a,b);}).slice(0,5);
+}
 function bestMonths(people){
   return people.map(function(p){
     var t=yearMonthTotals(p.acts),m=t.indexOf(Math.max.apply(null,t));
@@ -972,6 +981,10 @@ function renderAthleteStats(acts,n2p,family){
   if(longs.length)html+='<div class="yr-sub">Long '+(family==="run"?'runs':'rides')+'</div><ul class="yr-list yr-long">'+longs.map(function(p){
     return '<li>&#128207; '+esc(personName(p))+' &mdash; '+LONG_KM[family].map(function(km,i){return p.counts[i]?p.counts[i]+'&times; '+km+'+ km':'';}).filter(Boolean).join(" &middot; ")+'</li>';
   }).join("")+'</ul>';
+  var climbs=biggestClimbs(people);
+  if(climbs.length)html+='<div class="yr-sub">Biggest climbs in one activity</div><ul class="yr-list yr-climbs">'+climbs.map(function(p){
+    return '<li>&#127956; '+esc(personName(p))+' &mdash; '+fmtInt(p.elev)+' m <span>'+[esc(fmtDay(p.act.date)),esc(p.act.sport_type),fmtKm(p.act.distance)+' km'].filter(Boolean).join(" &middot; ")+'</span></li>';
+  }).join("")+'</ul>';
   var best=bestMonths(people);
   function bestLi(p){return '<li>&#128197; '+esc(personName(p))+' &mdash; '+fmtKm0(p.distance)+' km <span>'+MONTHS[p.month].slice(0,3)+'</span></li>';}
   if(best.length)html+='<div class="yr-sub">Best month per athlete</div><ul class="yr-list yr-best">'+best.slice(0,8).map(bestLi).join("")+'</ul>'+
@@ -1028,7 +1041,7 @@ function renderYearReview(clubs,year,now){
   var opts=years.map(function(y){return '<option value="'+y+'"'+(y===String(year)?' selected':'')+'>'+y+'</option>';}).join("");
   var html='<div class="podium-section"><div class="yr-head"><h2 id="yr-heading">Year in review</h2>'+
     '<select id="yr-select" aria-label="Year">'+opts+'</select></div>'+
-    '<p class="yr-note">Season totals, month champions, consistency, long distances, milestones and single-activity records for the selected year. Fastest counts rides from 20 km and other activities from 5 km.</p><div class="yr-grid">';
+    '<p class="yr-note">Season totals, month champions, consistency, long distances, biggest climbs, milestones and single-activity records for the selected year. Fastest counts rides from 20 km and other activities from 5 km.</p><div class="yr-grid">';
   clubs.forEach(function(club){
     var acts=club.activities.filter(function(a){return a.date&&a.date.slice(0,4)===String(year);});
     html+='<section class="yr-card" aria-label="'+esc(club.title)+' year in review"><h3 class="yr-club">'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
