@@ -76,6 +76,7 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 - Per-club sections: filtered-period tiles, Top 5 year athletes, single-activity highlights (fastest / longest / most elevation), this-year summary, all-time club totals
 - Scrape-only (browser session cookie — the Strava club API no longer exists); each daily run also **refreshes stored activities that an athlete edited on Strava** (elevation, distance, title, sport), so corrections show up on the leaderboard
 - Missing surnames are recovered from the club leaderboard when available, matched by athlete ID to avoid confusing people with the same first name; ambiguous matches are left unchanged
+- **Hide or merge athletes** — `STRAVA_EXCLUDE_ATHLETES="Jan K.,Anna N."` hides people from the rankings and emails; `STRAVA_MERGE_ATHLETES="John D.=Jon D."` joins two spellings of one name (`Canonical=Alias`). For one person with two Strava accounts use the athlete ids from their profile URLs: `id:<main account>=id:<second account>`, e.g. `id:1000001=id:1000002`. Pairs are comma-separated and both kinds can be mixed. Stored activities are not changed, so removing an entry undoes it on the next run
 - When `STRAVA_SPORT_TYPE=Ride` is set, VirtualRide activities are included in the ride totals.
 - Accumulating store — deduplicated daily, filter back through full history
 
@@ -244,13 +245,35 @@ A healthy run ends with `done.`. Any `ERROR:` line means the run aborted — che
 
 - My Activities: `http://<router-ip>/strava/me/`
 - Settings: `http://<router-ip>/strava/me/settings.html`
-  - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
+  - Changing a folder option (`*_WEB_DIR`, `*_STATE_DIR`) does **not** move existing data. After saving, the page shows an **Apply paths** button: it creates the new folders, fixes the `/www/strava` links, adds them to `sysupgrade.conf` (except folders under `/mnt` or `/media`, see [Before an OpenWrt upgrade](#before-an-openwrt-upgrade)) and (optionally) copies the old data into an empty new folder (the old folder is never deleted) and runs a sync. Same helper: `strava-apply-paths` (run with no arguments to just reconcile links).
 - Data completeness: `http://<router-ip>/strava/me/data-quality.html`
 - Club leaderboard: `http://<router-ip>/strava/`
 
 **5. Cron is already installed** (23:50 leaderboard, 23:55 my-activities, Warsaw time). Check with `crontab -l`.
 
 For full install options, path variables, and post-install verification see [Installation](https://github.com/raczeja/StatsServiceBook/wiki/Installation).
+
+## Before an OpenWrt upgrade
+
+`install.sh` lists the scripts and configs in `/etc/sysupgrade.conf` and adds a boot hook that reinstalls the scripts if an upgrade removed them.
+
+**Keep USB-disk folders out of `/etc/sysupgrade.conf`.** Data on an external disk survives an upgrade anyway, but listing it packs everything (GPX files can be hundreds of MB) into the settings archive, which has to fit in the router's flash. If it does not, the router can lose its whole configuration. Current versions of `install.sh` and `strava-apply-paths` skip `/mnt/...` and `/media/...` and remove such entries added by older versions. To check by hand (it should print nothing):
+
+```sh
+sysupgrade -l | grep -E '^/(mnt|media)/'
+```
+
+**Optional: back up and restore the whole router.** [router-restore/](router-restore/README.md) keeps verified daily backups of the router settings on a USB disk:
+
+| Command | What it does |
+| --- | --- |
+| `pre-sysupgrade` | Makes a fresh backup, checks archive size, free space and packages, then ends with `OK` or `STOP` |
+| `router-check` | After an upgrade, checks disks, Samba, MiniDLNA, nlbwmon, cron and the Strava pages |
+| `restore.sh` | Shows what it would restore; `--apply` does it and asks before touching network, Wi-Fi or firewall |
+
+It is written for one specific setup: disk UUIDs, mount points and share names are set in `lib.sh`, `check.sh`, `restore.sh` and `setup.sh`, so adjust them before using it elsewhere. Its messages are in Polish. The backups contain passwords and cookies, so never commit them.
+
+More: [Upgrading](https://github.com/raczeja/StatsServiceBook/wiki/Upgrading).
 
 ## Docker Hub
 
