@@ -90,9 +90,20 @@ reconcile() {
     fi
   fi
 
-  # Keep relocated state dirs across a firmware upgrade (append missing only).
+  # Keep state dirs across a firmware upgrade (append missing only). Dirs on an
+  # external disk survive anyway and must stay out of the settings backup (see
+  # install.sh), so entries added by older versions are removed.
   touch "$SYSUP"
   for _p in "$LB_STATE" "$ME_STATE" "$HS_STATE"; do
+    case "$_p" in
+      /mnt/*|/media/*)
+        if grep -qxF "$_p" "$SYSUP"; then
+          grep -vxF "$_p" "$SYSUP" > "$SYSUP.new" || true
+          cat "$SYSUP.new" > "$SYSUP"; rm -f "$SYSUP.new"
+          echo "==> removed $_p from sysupgrade.conf (external disk, not part of the backup)"
+        fi
+        continue ;;
+    esac
     grep -qxF "$_p" "$SYSUP" || echo "$_p" >> "$SYSUP"
   done
 }

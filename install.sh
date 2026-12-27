@@ -233,6 +233,9 @@ else
 fi
 
 # Keep everything the restore needs across sysupgrade (append missing only).
+# Paths on an external disk are never listed: sysupgrade does not touch the disk,
+# but would pack them (hundreds of MB of GPX) into the settings backup, which can
+# cost the router its whole configuration. Entries added by older versions go away.
 echo "==> ensuring /etc/sysupgrade.conf lists installed files and state"
 touch "$R/etc/sysupgrade.conf"
 for _p in \
@@ -245,6 +248,15 @@ for _p in \
     /etc/uhttpd.crt /etc/uhttpd.key "$CONF" "$CONF_ME" "$CONF_HS" \
     /etc/rc.local /etc/strava-restore.sh /etc/strava-restore.conf \
     "$(conf_val "$R$CONF" STRAVA_STATE_DIR /usr/lib/strava-leaderboard)" "$ME_STATE" "$HS_STATE" "$BUNDLE_DIR"; do
+  case "$_p" in
+    /mnt/*|/media/*)
+      if grep -qxF "$_p" "$R/etc/sysupgrade.conf"; then
+        grep -vxF "$_p" "$R/etc/sysupgrade.conf" > "$R/etc/sysupgrade.conf.new" || true
+        cat "$R/etc/sysupgrade.conf.new" > "$R/etc/sysupgrade.conf"; rm -f "$R/etc/sysupgrade.conf.new"
+        echo "==> removed $_p from sysupgrade.conf (external disk, not part of the backup)"
+      fi
+      continue ;;
+  esac
   grep -qxF "$_p" "$R/etc/sysupgrade.conf" || echo "$_p" >> "$R/etc/sysupgrade.conf"
 done
 

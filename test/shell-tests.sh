@@ -3002,6 +3002,14 @@ assert_eq "$S" "athletekey-falls-back-to-name" \
   "$(jq -rn --arg merge "" "$JQ_MERGE_FUNC"'{firstname:"Milo",lastname:"Hart",athlete_id:""} | athleteKey')" \
   "nm:milo|hart"
 
+# "id:<main>=id:<second>" folds a second account into the main one; other ids and
+# id-less rows are untouched, and it works next to a name pair.
+_aid2="$(jq -c -n --arg merge "Someone Else=Nobody, id:900001 = id:900002" "$JQ_MERGE_FUNC"'[inputs | applyMerge] | normArr | group_by(athleteKey) | map([(.[0] | athleteKey), (map(.distance) | add)])' "$TMP/aid_group.ndjson")"
+assert_eq "$S" "id-pair-merges-two-accounts" "$_aid2" '[["id:900001",60000],["nm:milo|",5000]]'
+assert_eq "$S" "id-pair-leaves-other-ids" \
+  "$(jq -n --arg merge "id:1=id:2" "$JQ_MERGE_FUNC"'[inputs | applyMerge] | normArr | group_by(athleteKey) | length' "$TMP/aid_group.ndjson")" \
+  "3"
+
 # ── avatar-id-parse ───────────────────────────────────────────────────────────
 # Verifies the avatar_id jq helper used by strava-leaderboard.sh to recover the
 # numeric athlete id from a cloudfront avatar URL (no regex — OpenWrt jq crashes
@@ -4793,6 +4801,16 @@ _ap_run >/dev/null 2>&1
 assert_eq "$S" "reconcile-links-web-dir" "$(readlink "$_ap/www/strava/me")" "$_ap/webnew"
 _ap_run >/dev/null 2>&1
 assert_eq "$S" "reconcile-idempotent" "$(readlink "$_ap/www/strava/me")" "$_ap/webnew"
+# state on an external disk must stay out of sysupgrade.conf; only our own old entry is removed
+printf 'STRAVA_MY_STATE_DIR="/mnt/ap-ext/me"\n' > "$_ap/me.conf"
+printf '/etc/keep\n/mnt/ap-ext/me\n/mnt/ap-ext/me-other\n' > "$_ap/sysup"
+_ap_run >/dev/null 2>&1 && _r=0 || _r=$?
+assert_eq "$S" "external-state-dir-exit-0" "$_r" "0"
+assert_eq "$S" "external-state-dir-removed" "$(grep -cxF /mnt/ap-ext/me "$_ap/sysup")" "0"
+assert_eq "$S" "foreign-sysupgrade-entries-kept" "$(grep -cxF -e /etc/keep -e /mnt/ap-ext/me-other "$_ap/sysup")" "2"
+assert_eq "$S" "internal-state-dir-still-listed" "$(grep -cxF "$_ap/hs" "$_ap/sysup")" "1"
+_ap_run >/dev/null 2>&1
+assert_eq "$S" "external-state-dir-not-readded" "$(grep -cxF /mnt/ap-ext/me "$_ap/sysup")" "0"
 
 
 # ── install-script ───────────────────────────────────────────────────────────
@@ -4863,6 +4881,16 @@ assert_eq "$S" "rerun-sysupgrade-unchanged" "$(cksum < "$_is/root/etc/sysupgrade
 assert_eq "$S" "rerun-rc-local-unchanged" "$(cksum < "$_is/root/etc/rc.local")" "$_rc1"
 assert_eq "$S" "rerun-cron-not-duplicated" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
 assert_eq "$S" "rerun-keeps-existing-conf" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
+# bundle on an external disk: staged there, but never listed in sysupgrade.conf
+_ext="/mnt/strava-shell-test-$$"
+if mkdir -p "$_ext" 2>/dev/null; then
+    echo "$_ext/bundle" >> "$_is/root/etc/sysupgrade.conf"
+    STRAVA_BUNDLE_DIR="$_ext/bundle" _inst && _rc=0 || _rc=$?
+    assert_eq "$S" "external-bundle-install-exits-0" "$_rc" "0"
+    assert_eq "$S" "external-bundle-staged" "$([ -f "$_ext/bundle/install.sh" ] && echo yes || echo no)" "yes"
+    assert_eq "$S" "external-bundle-not-in-sysupgrade" "$(grep -cF "$_ext" "$_is/root/etc/sysupgrade.conf")" "0"
+    rm -rf "$_ext"
+fi
 
 # ── script-syntax-check ──────────────────────────────────────────────────────
 # Runs sh -n on every .sh script deployed into /opt/ so that:

@@ -23,3 +23,9 @@ test-results.xml
 test-results/
 coverage/
 coverage-data/
+
+# Router settings backups contain passwords, keys and cookies
+router-restore/backups/
+router-restore/before-restore-*/
+router-restore/last-install.log
+*.tgz

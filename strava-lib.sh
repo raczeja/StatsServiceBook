@@ -431,7 +431,8 @@ ensure_session_cookie() {
 # JQ_MERGE_FUNC — jq preamble shared by leaderboard and email scripts.
 # Requires --arg merge "$MERGE_ATHLETES" on the jq call.
 # Builds $mergeMap and defines applyMerge, which renames alias athletes to
-# their canonical name (e.g. Alias=Canonical pairs in STRAVA_MERGE_ATHLETES),
+# their canonical name (Canonical=Alias pairs in STRAVA_MERGE_ATHLETES) and maps
+# a second Strava account onto the main one (id:<main>=id:<second> pairs),
 # plus matches_sport for including VirtualRide when filtering for Ride.
 JQ_MERGE_FUNC=$(cat <<'JQ'
 ($merge | if . == "" then {}
@@ -446,7 +447,9 @@ def applyMerge:
       ($mergeMap[$fn]) as $c | ($c | index(" ") // -1) as $sp |
       . + { firstname: (if $sp >= 0 then $c[0:$sp] else $c end),
             lastname:  (if $sp >= 0 then $c[$sp+1:] else "" end) }
-    else . end;
+    else . end
+  | ($mergeMap["id:" + ((.athlete_id // "") | tostring)] // "") as $mid
+  | if ($mid | startswith("id:")) and ($mid | length) > 3 then . + { athlete_id: ($mid | ltrimstr("id:")) } else . end;
 def matches_sport($sport):
   ((.sport_type // .type // "") | ascii_downcase) as $activity_sport
   | ($sport == "" or $activity_sport == $sport
