@@ -27,7 +27,7 @@ Wait about 5 minutes, then check:
 ssh root@192.168.1.1 router-check
 ```
 
-`WYNIK: OK` means you are done. If there are `BŁĄD` (error) lines, continue below.
+`RESULT: OK` means you are done. If there are `ERROR` lines, continue below.
 
 ## When something failed
 
@@ -43,7 +43,7 @@ Restore:
 ssh -t root@192.168.1.1 sh /mnt/sda5/router-restore/restore.sh --apply
 ```
 
-The script restores packages, disks, Samba, MiniDLNA, nlbwmon, cron and Strava. It asks separately about network, Wi-Fi, firewall and the password. Answer `tak` (yes) to restore them, then reboot the router. It is safe to run more than once. Replaced files are kept in `router-restore/before-restore-...`.
+The script restores packages, disks, Samba, MiniDLNA, nlbwmon, cron and Strava. It asks separately about network, Wi-Fi, firewall and the password. Answer `yes` to restore them, then reboot the router. It is safe to run more than once. Replaced files are kept in `router-restore/before-restore-...`.
 
 ### The router lost all settings
 

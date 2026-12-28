@@ -25,7 +25,7 @@ Poczekaj około 5 minut i sprawdź:
 ssh root@192.168.1.1 router-check
 ```
 
-`WYNIK: OK` oznacza koniec pracy. Gdy są linie `BŁĄD`, przejdź niżej.
+`RESULT: OK` oznacza koniec pracy. Gdy są linie `ERROR`, przejdź niżej.
 
 ## Gdy coś się nie udało
 
@@ -41,7 +41,7 @@ Odtworzenie:
 ssh -t root@192.168.1.1 sh /mnt/sda5/router-restore/restore.sh --apply
 ```
 
-Skrypt przywraca pakiety, dyski, Sambę, MiniDLNA, nlbwmon, cron i Stravę. O sieć, Wi-Fi, zaporę i hasło pyta osobno. Odpowiedz `tak`, żeby je przywrócić. Potem zrestartuj router. Można go uruchamiać wiele razy. Poprzednie pliki zostają w `router-restore/before-restore-...`.
+Skrypt przywraca pakiety, dyski, Sambę, MiniDLNA, nlbwmon, cron i Stravę. O sieć, Wi-Fi, zaporę i hasło pyta osobno. Odpowiedz `yes`, żeby je przywrócić. Potem zrestartuj router. Można go uruchamiać wiele razy. Poprzednie pliki zostają w `router-restore/before-restore-...`.
 
 ### Router stracił wszystkie ustawienia
 

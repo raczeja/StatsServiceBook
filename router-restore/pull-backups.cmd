@@ -1,21 +1,21 @@
 @echo off
-rem Kopiuje router-restore (skrypty i kopie ustawien) z routera na komputer.
-rem Uruchamiaj z J:\router-backup. Niczego nie kasuje.
+rem Copies router-restore (scripts and settings backups) from the router to the computer.
+rem Run it from J:\router-backup. Deletes nothing.
 setlocal
 set "SRC=\\192.168.1.1\sda5\router-restore"
 set "DST=%~dp0router-restore"
 if not exist "%SRC%\backups\" (
-  echo BLAD: nie widze %SRC%. Sprawdz, czy router dziala i czy Samba udostepnia sda5.
+  echo ERROR: cannot see %SRC%. Check that the router is on and Samba shares sda5.
   goto failed
 )
 robocopy "%SRC%" "%DST%" /E /XF .tmp-* /FFT /R:2 /W:3 /NP /NDL /NJH
 if errorlevel 8 (
-  echo BLAD: kopiowanie sie nie udalo.
+  echo ERROR: copying failed.
   goto failed
 )
 copy /Y "%DST%\README*.md" "%~dp0" >nul
 echo.
-echo OK: kopia jest w %DST%
+echo OK: the copy is in %DST%
 if /i not "%~1"=="/quiet" pause
 exit /b 0
 :failed
