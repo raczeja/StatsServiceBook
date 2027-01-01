@@ -240,6 +240,10 @@ test.describe("stats", () => {
   });
 
   test("year-table-one-highlighted", async () => {
+    const year = await page
+      .locator("#yearTable tbody tr:first-child td:first-child")
+      .evaluate((cell) => cell.firstChild.textContent.trim());
+    await page.selectOption("#yearSel", year);
     const n = await page.$$eval("#yearTable tr.hi", (rows) => rows.length);
     expect(n, `expected exactly 1 highlighted year row, got ${n}`).toBe(1);
   });

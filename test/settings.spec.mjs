@@ -209,6 +209,7 @@ test.describe("settings-page", () => {
       const title = await page.locator(sel).first().getAttribute("title");
       expect(title && title.length > 40, `tooltip missing/too short on ${sel}: ${title}`).toBeTruthy();
     }
+    await openField(page, "my", "STRAVA_MY_MAX_PAGES");
     const ub = page.locator("#f-my-STRAVA_MY_MAX_PAGES ~ .unset-btn");
     const before = await ub.getAttribute("title");
     await ub.click();
