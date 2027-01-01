@@ -179,6 +179,7 @@ OpenWrt `sysupgrade` wipes `/usr/bin/`, `/usr/lib/`, and installed packages — 
    /usr/bin/strava-offline.sh
    /etc/uhttpd.crt
    /etc/uhttpd.key
+   /etc/ssl/statsservicebook
    /etc/strava-leaderboard.conf
    /etc/strava-my-activities.conf
    /etc/healthsync-activities.conf

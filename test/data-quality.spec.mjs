@@ -13,6 +13,18 @@ test.describe("data-quality", () => {
       );
       activity.detail = false;
       activity.has_gps = null;
+      data.excludedActivities = [
+        {
+          id: "bad-swim",
+          name: "Pool swim",
+          date: "2025-08-09",
+          sport_type: "Swim",
+          distance: 524000,
+          moving_time: 600,
+          exclusion_reason: "Average speed exceeds 4 m/s",
+          exclusion_speed_limit: 4,
+        },
+      ];
       await route.fulfill({ response, json: data });
     });
     await page.goto(URLS.dataQuality, { waitUntil: "networkidle" });
@@ -21,6 +33,7 @@ test.describe("data-quality", () => {
       page.getByRole("heading", { name: "Data completeness" }),
     ).toBeVisible();
     await expect(page.locator("#count-total")).toHaveText("30");
+    await expect(page.locator("#count-excluded")).toHaveText("1");
     await expect(page.locator("#count-gps")).toHaveText("1");
     await expect(page.locator("#count-detail")).toHaveText("1");
     expect(
@@ -45,6 +58,12 @@ test.describe("data-quality", () => {
     await expect(mageneRow.locator("td").nth(3)).toHaveText(
       "Details, Heart rate",
     );
+    const excludedRow = page
+      .locator("#excluded-activity-list tbody tr")
+      .filter({ hasText: "Pool swim" });
+    await expect(excludedRow).toContainText("524.0 km");
+    await expect(excludedRow).toContainText("10m");
+    await expect(excludedRow).toContainText("Average speed exceeds 4 m/s");
   });
 
   test("filters missing data and handles unknown and optional GPS", async ({

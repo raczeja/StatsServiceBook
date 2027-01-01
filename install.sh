@@ -37,18 +37,64 @@ if [ -n "$TZ_POSIX" ]; then
   "$R/etc/init.d/system" reload
 fi
 
-echo "==> installing dependencies (curl, jq, ca-bundle, msmtp)"
+echo "==> installing dependencies (curl, jq, ca-bundle, msmtp, openssl-util)"
 # OpenWrt 24.10+/snapshots use apk; older releases use opkg.
 if command -v apk >/dev/null 2>&1; then
   apk update
-  apk add curl jq ca-bundle msmtp
+  apk add curl jq ca-bundle msmtp openssl-util
 elif command -v opkg >/dev/null 2>&1; then
   opkg update
-  opkg install curl jq ca-bundle msmtp
+  opkg install curl jq ca-bundle msmtp openssl-util
 else
-  echo "ERROR: neither apk nor opkg found — install curl, jq, ca-bundle manually" >&2
+  echo "ERROR: neither apk nor opkg found — install curl, jq, ca-bundle, msmtp, and openssl-util manually" >&2
   exit 1
 fi
+
+# Create a router-local CA and a server certificate for the standard LAN IP.
+# Keep existing keys/certificates: the CA is the trust anchor installed on
+# Android, so silently replacing it would break already-configured devices.
+CERT_DIR="$R/etc/ssl/statsservicebook"
+mkdir -p "$CERT_DIR"
+CERT_UMASK="$(umask)"
+umask 077
+if [ ! -f "$CERT_DIR/ca.key" ] && [ ! -f "$CERT_DIR/ca.crt" ]; then
+  echo "==> generating local HTTPS CA"
+  openssl genrsa -out "$CERT_DIR/ca.key" 3072
+  openssl req -x509 -new -sha256 \
+    -key "$CERT_DIR/ca.key" -days 3650 -out "$CERT_DIR/ca.crt" \
+    -subj "/CN=StatsServiceBook Home CA" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
+elif [ ! -f "$CERT_DIR/ca.key" ] || [ ! -f "$CERT_DIR/ca.crt" ]; then
+  echo "ERROR: incomplete CA in $CERT_DIR; restore both ca.key and ca.crt or resolve it manually" >&2
+  exit 1
+fi
+if [ ! -f "$CERT_DIR/server.key" ] && [ ! -f "$CERT_DIR/server.crt" ]; then
+  echo "==> generating local HTTPS server certificate for 192.168.1.1"
+  openssl genrsa -out "$CERT_DIR/server.key" 3072
+  openssl req -new -key "$CERT_DIR/server.key" -out "$CERT_DIR/server.csr" \
+    -subj "/CN=192.168.1.1"
+  EXT_FILE="$R/tmp/statsservicebook-server.ext.$$"
+  mkdir -p "$R/tmp"
+  trap 'rm -f "$EXT_FILE"' 0
+  cat > "$EXT_FILE" <<'CERT_EXT'
+subjectAltName=IP:192.168.1.1
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
+CERT_EXT
+  openssl x509 -req -in "$CERT_DIR/server.csr" \
+    -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
+    -out "$CERT_DIR/server.crt" -days 365 -sha256 -extfile "$EXT_FILE"
+elif [ ! -f "$CERT_DIR/server.key" ] || [ ! -f "$CERT_DIR/server.crt" ]; then
+  echo "ERROR: incomplete server certificate in $CERT_DIR; restore both server.key and server.crt or resolve it manually" >&2
+  exit 1
+fi
+chmod 0600 "$CERT_DIR/ca.key" "$CERT_DIR/server.key"
+chmod 0644 "$CERT_DIR/ca.crt" "$CERT_DIR/server.crt"
+umask "$CERT_UMASK"
 
 echo "==> installing $BIN"
 cp "$SRC_DIR/strava-leaderboard.sh" "$R$BIN"
@@ -249,6 +295,7 @@ for _p in \
     /usr/bin/strava-my-detail-backfill.sh /usr/bin/strava-my-bike-alert.sh /usr/bin/strava-render-pages.sh \
     /usr/bin/strava-leaderboard-html.sh /usr/bin/healthsync-fit-import.sh /usr/bin/strava-offline.sh \
     /etc/uhttpd.crt /etc/uhttpd.key "$CONF" "$CONF_ME" "$CONF_HS" \
+    /etc/ssl/statsservicebook \
     /etc/rc.local /etc/strava-restore.sh /etc/strava-restore.conf \
     "$(conf_val "$R$CONF" STRAVA_STATE_DIR /usr/lib/strava-leaderboard)" "$ME_STATE" "$HS_STATE" "$BUNDLE_DIR"; do
   case "$_p" in
@@ -329,6 +376,9 @@ cat <<EOF
     Easiest: open http://<router-ip>/strava/me/settings.html and fill in the
     configuration of the sources you use there (hide the ones you don't).
     Or edit the files by hand, as below.
+
+    Android HTTPS: download the CA certificate from Settings and use the
+    displayed uhttpd commands if you want to enable HTTPS (this also changes LuCI).
 
     Club leaderboard:
     1) Edit your secrets:        vi $CONF

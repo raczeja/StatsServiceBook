@@ -718,6 +718,19 @@ jq -s \
     --arg athleteAge "$ATHLETE_AGE" \
     --slurpfile assigns "$TMP/bike-assign.json" \
     --slurpfile gears "$TMP/gears.json" '
+  def max_average_speed:
+    if .sport_type == "Swim" then 4
+    elif (.sport_type == "Run" or .sport_type == "TrailRun" or .sport_type == "VirtualRun"
+          or .sport_type == "Walk" or .sport_type == "Hike" or .sport_type == "Snowshoe") then 15
+    elif (.sport_type == "Ride" or .sport_type == "Cycling" or .sport_type == "EBikeRide"
+          or .sport_type == "EMountainBikeRide" or .sport_type == "MountainBikeRide"
+          or .sport_type == "GravelRide" or .sport_type == "VirtualRide"
+          or .sport_type == "Handcycle" or .sport_type == "Velomobile") then 45
+    else 100
+    end;
+  def implausible_activity:
+    (.moving_time // 0) > 0
+    and ((.distance // 0) / .moving_time > max_average_speed);
   ($assigns[0] // {}) as $A |
   ($gears[0] // {}) as $G |
   # When Strava history is migrated, the gear cache may contain opaque Strava IDs
@@ -769,6 +782,15 @@ jq -s \
       }
     ] | sort_by(.date) | reverse
   }
+  | .excludedActivities = [
+      .activities[]
+      | select(implausible_activity)
+      | . + {
+          exclusion_reason:("Average speed exceeds " + (max_average_speed | tostring) + " m/s"),
+          exclusion_speed_limit:max_average_speed
+        }
+    ]
+  | .activities |= map(select(implausible_activity | not))
 ' "$STORE" > "$WEB_DIR/activities.json.tmp" \
   || { rm -f "$WEB_DIR/activities.json.tmp"; die "building activities.json failed — keeping the previous file (see jq error above)"; }
 mv "$WEB_DIR/activities.json.tmp" "$WEB_DIR/activities.json" || die "could not install activities.json (disk full?)"

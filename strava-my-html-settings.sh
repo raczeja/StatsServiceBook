@@ -15,6 +15,12 @@
 # Optional env: STRAVA_CONFIG_TEMPLATES (default /usr/share/strava-config).
 
 mkdir -p "$CGI_DIR"
+mkdir -p "$WEB_DIR"
+ANDROID_CA_CERT="${STRAVA_ANDROID_CA_CERT:-${CERT_DIR:-/etc/ssl/statsservicebook}/ca.crt}"
+if [ -f "$ANDROID_CA_CERT" ]; then
+  cp "$ANDROID_CA_CERT" "$WEB_DIR/ca.crt"
+  chmod 0644 "$WEB_DIR/ca.crt"
+fi
 CFG_TPL_DIR="${STRAVA_CONFIG_TEMPLATES:-/usr/share/strava-config}"
 CFG_CONF_LB="${STRAVA_LEADERBOARD_CONF:-/etc/strava-leaderboard.conf}"
 CFG_CONF_ME="${STRAVA_MY_CONF:-/etc/strava-my-activities.conf}"
@@ -437,8 +443,14 @@ a{color:var(--accent)}h1{margin:0;font-size:1.7rem}#hdr{display:flex;align-items
 #toolbar input[type=search]{flex:1 1 14rem;padding:.4rem .6rem;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:.3rem;font-size:.9rem}
 .chip{display:inline-flex;align-items:center;gap:.35rem;font-size:.85rem;padding:.25rem .55rem;border:1px solid var(--border);border-radius:1rem;background:var(--surface);cursor:pointer}
 .chip input{accent-color:var(--accent);margin:0}.chip small{color:var(--muted)}
-.src{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:.4rem 1rem 1rem;margin-bottom:1.2rem}
+.src,.cert-note{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:.4rem 1rem 1rem;margin-bottom:1.2rem}
 .src>h2{font-size:1.2rem;margin:.7rem 0 .1rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.sec{margin:.7rem 0;border-top:1px solid var(--border)}
+.sec>summary{cursor:pointer;list-style:none;padding:.55rem 0;font-size:.95rem;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary::before{content:"▸";display:inline-block;width:1.2rem;color:var(--accent);text-transform:none}
+.sec[open]>summary::before{content:"▾"}
+.sec[open]>summary{border-bottom:1px solid var(--border);margin-bottom:.4rem}
 .path{color:var(--muted);font-size:.8rem;font-family:monospace}
 .sync-btn,#save-btn{padding:.35rem .8rem;background:var(--accent);color:#fff;border:none;border-radius:.3rem;font-size:.82rem;font-weight:600;cursor:pointer}
 .sync-btn{margin-left:auto;background:none;color:var(--accent);border:1px solid var(--accent)}
@@ -482,6 +494,20 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
 <div id="hdr"><h1>&#9881; Settings</h1><button id="theme-tog" title="Switch between light and dark theme" aria-label="Toggle theme">🌙</button></div>
 <div class="nav"><a href="index.html">&#8592; My Activities</a> <a href="bike.html">🔧 Bike service</a> <a href="stats.html">📊 My Stats</a> <a href="heatmap.html">&#128506; Heatmap</a> <a href="data-quality.html">&#128203; Data completeness</a></div>
 <p class="meta">Edits the configuration files on the router. The form is generated from the shipped config templates, so new options appear here automatically. Secrets are masked; type a new value to replace one, or press 👁 to view it. Changes take effect on the next sync run.</p>
+<section class="cert-note" id="android-https" hidden>
+<h2>Android HTTPS certificate</h2>
+<p><a href="ca.crt" download="statsservicebook-ca.crt">Download the public CA certificate</a> and install it on Android as a CA certificate. Keep the CA private key on the router; never download or share it.</p>
+<p>To enable HTTPS, connect to the router over SSH and run:</p>
+<pre>cp -p /etc/config/uhttpd /etc/config/uhttpd.backup
+uci set uhttpd.main.cert='/etc/ssl/statsservicebook/server.crt'
+uci set uhttpd.main.key='/etc/ssl/statsservicebook/server.key'
+uci commit uhttpd
+/etc/init.d/uhttpd restart</pre>
+<p class="alert">This changes the HTTPS certificate for the whole uhttpd server, including LuCI. Back up the uhttpd configuration first; HTTPS is not enabled automatically by the installer.</p>
+</section>
+<script>
+fetch('ca.crt',{method:'HEAD',cache:'no-store'}).then(function(r){if(r.ok)document.getElementById('android-https').hidden=false;}).catch(function(){});
+</script>
 <div id="toolbar"><input id="q" type="search" placeholder="Filter settings…" aria-label="Filter settings" title="Show only settings whose name or description contains this text"><span id="chips"></span></div>
 <div id="state">Loading settings…</div>
 <div id="content"></div>
@@ -686,7 +712,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
         var vars=f.vars.filter(function(v){return v.section===name;});
         var notes=f.notes.filter(function(n){return n.section===name;});
         if(!vars.length&&!notes.length)return;
-        var sec=el('div','sec');sec.appendChild(el('h3',null,name));
+        var sec=el('details','sec');sec.dataset.section=name;
+        sec.appendChild(el('summary',null,name));
         notes.forEach(function(n){var d=el('details','note'),sm=el('summary',null,'About this section');d.appendChild(sm);d.appendChild(el('pre',null,n.text));sec.appendChild(d);});
         vars.forEach(function(v){sec.appendChild(makeRow(f,v).row);});
         s.appendChild(sec);
@@ -703,7 +730,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
       [].forEach.call(s.querySelectorAll('.sec'),function(sec){
         var any=false;
         [].forEach.call(sec.querySelectorAll('.row'),function(r){var m=!q||r.dataset.text.indexOf(q)>=0;r.classList.toggle('hidden',!m);if(m)any=true;});
-        sec.classList.toggle('hidden',!any&&!!q);if(any||!q)shown++;
+        sec.classList.toggle('hidden',!any&&!!q);if(q&&any)sec.open=true;if(any||!q)shown++;
       });
     });
     fitAll();
@@ -768,6 +795,12 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
     [].forEach.call(document.querySelectorAll('.sec'),function(sec){
       var rs=sec.querySelectorAll('.row');
       sec.classList.toggle('na',rs.length>0&&sec.querySelectorAll('.row.na').length===rs.length);
+      var needed=rows.some(function(r){return r.row.closest('.sec')===sec&&r.v.required&&applicable(r);});
+      if(!sec.dataset.initialized){
+        if(sec.dataset.section==='Data source'||needed)sec.open=true;
+        sec.dataset.initialized='1';
+      }else if(needed&&sec.dataset.required!=='1')sec.open=true;
+      sec.dataset.required=needed?'1':'0';
     });
     data.files.forEach(function(f){
       var b=f.reqbox;if(!b)return;

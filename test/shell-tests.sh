@@ -397,6 +397,46 @@ csv_dist_cr="$(printf '%s' "$csv_data_cr" | cut -d, -f8)"
 dist_m_cr="$(printf '%s' "$csv_dist_cr" | jq -Rr 'tonumber * 1000 | round')"
 assert_eq "$S" "crlf-distance-m" "$dist_m_cr" "3200"
 
+# ── implausible-activity-filter ──────────────────────────────────────────────
+# Mirrors the personal activities JSON output filter in both source scripts.
+S="implausible-activity-filter"
+
+_activity_partition() {
+    printf '%s' "$1" | jq -c '
+        def max_average_speed:
+            if .sport_type == "Swim" then 4
+            elif (.sport_type == "Run" or .sport_type == "TrailRun" or .sport_type == "VirtualRun"
+                  or .sport_type == "Walk" or .sport_type == "Hike" or .sport_type == "Snowshoe") then 15
+            elif (.sport_type == "Ride" or .sport_type == "Cycling" or .sport_type == "EBikeRide"
+                  or .sport_type == "EMountainBikeRide" or .sport_type == "MountainBikeRide"
+                  or .sport_type == "GravelRide" or .sport_type == "VirtualRide"
+                  or .sport_type == "Handcycle" or .sport_type == "Velomobile") then 45
+            else 100
+            end;
+        def implausible_activity:
+            (.moving_time // 0) > 0
+            and ((.distance // 0) / .moving_time > max_average_speed);
+        {
+            activities: [.[] | select(implausible_activity | not)],
+            excludedActivities: [.[] | select(implausible_activity)]
+        }'
+}
+
+_activity_result="$(_activity_partition '[
+  {"id":"bad-swim","sport_type":"Swim","distance":400000,"moving_time":600},
+  {"id":"normal-swim","sport_type":"Swim","distance":1500,"moving_time":900},
+  {"id":"bad-run","sport_type":"Run","distance":20000,"moving_time":600},
+  {"id":"bad-ride","sport_type":"Ride","distance":400000,"moving_time":600},
+  {"id":"other-sport-outlier","sport_type":"Yoga","distance":400000,"moving_time":600},
+  {"id":"no-time","sport_type":"Swim","distance":400000,"moving_time":0}
+]')"
+assert_eq "$S" "sport-specific-and-fallback-limits" \
+    "$(printf '%s' "$_activity_result" | jq -r '[.excludedActivities[].id] | join(",")')" \
+    "bad-swim,bad-run,bad-ride,other-sport-outlier"
+assert_eq "$S" "keeps-plausible-and-unknown-duration-activities" \
+    "$(printf '%s' "$_activity_result" | jq -r '[.activities[].id] | join(",")')" \
+    "normal-swim,no-time"
+
 # ── avg-speed-edge-cases ──────────────────────────────────────────────────────
 # Mirrors the avg_speed formula in healthsync-activities.sh (lines 235-236, 273-274).
 S="avg-speed-edge-cases"
@@ -4840,6 +4880,15 @@ esac
 exit 0
 STUB
 printf '#!/bin/sh\necho "apk $*" >> "%s/pkg.log"\n' "$_is" > "$_is/stub/apk"
+cat > "$_is/stub/openssl" <<STUB
+#!/bin/sh
+echo "openssl \$*" >> "$_is/openssl.log"
+while [ "\$#" -gt 0 ]; do
+    if [ "\$1" = "-out" ]; then shift; : > "\$1"; fi
+    if [ "\$1" = "-extfile" ]; then shift; cp "\$1" "$_is/server.ext"; fi
+    shift
+done
+STUB
 cat > "$_is/stub/crontab" <<STUB
 #!/bin/sh
 if [ "\$1" = "-l" ]; then cat "$_is/cron.txt" 2>/dev/null; else _t="\$(cat)"; printf '%s\\n' "\$_t" > "$_is/cron.txt"; fi
@@ -4863,11 +4912,17 @@ assert_eq "$S" "templates-installed" "$(ls "$_is/root/usr/share/strava-config" |
 assert_eq "$S" "missing-conf-created-from-template-0600" "$(stat -c %a "$_is/root/etc/strava-leaderboard.conf")" "600"
 assert_eq "$S" "existing-conf-untouched" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
 assert_eq "$S" "settings-page-written" "$([ -f "$_is/root/www/strava/me/settings.html" ] && [ -x "$_is/root/www/cgi-bin/config-edit" ] && echo yes || echo no)" "yes"
+assert_eq "$S" "android-ca-download-and-uhttpd-commands-shown" "$(grep -c 'href="ca.crt"' "$_is/root/www/strava/me/settings.html")/$(grep -c 'uci set uhttpd.main.cert=' "$_is/root/www/strava/me/settings.html")" "1/1"
+assert_eq "$S" "ca-public-copy-and-private-key-modes" "$(stat -c %a "$_is/root/etc/ssl/statsservicebook/ca.key")/$(stat -c %a "$_is/root/etc/ssl/statsservicebook/ca.crt")/$(cmp -s "$_is/root/etc/ssl/statsservicebook/ca.crt" "$_is/root/www/strava/me/ca.crt" && echo same)" "600/644/same"
+assert_eq "$S" "server-private-key-mode" "$(stat -c %a "$_is/root/etc/ssl/statsservicebook/server.key")" "600"
+assert_eq "$S" "server-certificate-has-ip-san-and-server-auth" "$(grep -c '^subjectAltName=IP:192.168.1.1$' "$_is/server.ext")/$(grep -c '^extendedKeyUsage=serverAuth$' "$_is/server.ext")" "1/1"
 assert_eq "$S" "settings-cgi-points-at-installed-templates" "$(grep -c "^TPL_DIR=\"$_is/root/usr/share/strava-config\"" "$_is/root/www/cgi-bin/config-edit")" "1"
 assert_eq "$S" "no-settings-warning" "$(grep -c 'WARNING' "$_is/out.log")" "0"
 assert_eq "$S" "timezone-set-via-uci" "$(grep -c 'uci set system.@system\[0\].timezone=' "$_is/uci.log")" "1"
 assert_eq "$S" "uhttpd-cgi-prefix-enabled" "$(grep -c "uci set uhttpd.main.cgi_prefix=/cgi-bin" "$_is/uci.log")" "1"
-assert_eq "$S" "packages-requested" "$(grep -c 'apk add curl jq ca-bundle msmtp' "$_is/pkg.log")" "1"
+assert_eq "$S" "packages-requested" "$(grep -c 'apk add curl jq ca-bundle msmtp openssl-util' "$_is/pkg.log")" "1"
+assert_eq "$S" "certificate-material-preserved-for-sysupgrade" "$(grep -xc '/etc/ssl/statsservicebook' "$_is/root/etc/sysupgrade.conf")" "1"
+assert_eq "$S" "uhttpd-certificate-not-activated-automatically" "$(grep -c 'uci set uhttpd.main.cert=' "$_is/uci.log")" "0"
 assert_eq "$S" "cron-enabled-and-restarted" "$(grep -c '^cron enable\|^cron restart' "$_is/initd.log")" "2"
 assert_eq "$S" "cron-has-six-lines-plus-foreign" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
 assert_eq "$S" "restore-hook-added-once-before-exit" "$(grep -c 'strava-restore.sh' "$_is/root/etc/rc.local")/$(tail -n 1 "$_is/root/etc/rc.local")/$(grep -c 'echo boot' "$_is/root/etc/rc.local")" "1/exit 0/1"
@@ -4875,10 +4930,12 @@ assert_eq "$S" "restore-script-installed" "$(stat -c %a "$_is/root/etc/strava-re
 assert_eq "$S" "bundle-staged-with-install-script" "$([ -f "$_is/state/me/install-bundle/install.sh" ] && echo yes || echo no)" "yes"
 assert_eq "$S" "sysupgrade-lists-apply-paths-and-states" "$(for _p in /usr/bin/strava-apply-paths /usr/bin/strava-my-html-settings.sh /usr/share/strava-config "$_is/state/me" "$_is/state/hs"; do grep -qxF "$_p" "$_is/root/etc/sysupgrade.conf" || echo "missing $_p"; done)" ""
 _sys1="$(cksum < "$_is/root/etc/sysupgrade.conf")"; _rc1="$(cksum < "$_is/root/etc/rc.local")"
+_ca1="$(cksum < "$_is/root/etc/ssl/statsservicebook/ca.key")"
 _inst && _rc=0 || _rc=$?
 assert_eq "$S" "rerun-exits-0" "$_rc" "0"
 assert_eq "$S" "rerun-sysupgrade-unchanged" "$(cksum < "$_is/root/etc/sysupgrade.conf")" "$_sys1"
 assert_eq "$S" "rerun-rc-local-unchanged" "$(cksum < "$_is/root/etc/rc.local")" "$_rc1"
+assert_eq "$S" "rerun-preserves-local-ca-private-key" "$(cksum < "$_is/root/etc/ssl/statsservicebook/ca.key")" "$_ca1"
 assert_eq "$S" "rerun-cron-not-duplicated" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
 assert_eq "$S" "rerun-keeps-existing-conf" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
 # re-install keeps custom times and disabled jobs, and still upgrades old commands

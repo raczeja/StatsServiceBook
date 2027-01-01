@@ -13,6 +13,14 @@ const post = (body) =>
   }).then((r) => r.json());
 const getAll = () => fetch(ENDPOINT, { cache: "no-store" }).then((r) => r.json());
 const field = (page, id, key) => page.locator(`#f-${id}-${key}`);
+const openField = async (page, id, key) => {
+  const input = field(page, id, key);
+  await input.evaluate((el) => {
+    const section = el.closest("details.sec");
+    if (section) section.open = true;
+  });
+  return input;
+};
 
 test.describe("settings-cgi", () => {
   test("GET-schema-covers-all-sources-and-masks-secrets", async () => {
@@ -86,11 +94,33 @@ test.describe("settings-page", () => {
     await expect(page.locator("#chips .chip", { hasText: "HealthSync" })).toContainText("not configured");
   });
 
+  test("settings-groups-collapse-and-search-opens-matches", async ({ page }) => {
+    await page.goto(URLS.settings, { waitUntil: "networkidle" });
+    const optional = page.locator('.src[data-src="my"] details.sec[data-section="Optional"]');
+    await expect(optional).toHaveCount(1);
+    expect(await optional.evaluate((el) => el.open)).toBe(false);
+    await page.locator("#q").fill("birth year");
+    await expect(field(page, "my", "STRAVA_MY_BIRTH_YEAR")).toBeVisible();
+    expect(await optional.evaluate((el) => el.open)).toBe(true);
+  });
+
+  test("android-https-instructions-appear-when-ca-is-available", async ({ page }) => {
+    await page.route("**/ca.crt", async (route) => {
+      await route.fulfill({ status: 200, headers: { "content-type": "application/x-x509-ca-cert" } });
+    });
+    await page.goto(URLS.settings, { waitUntil: "networkidle" });
+    const setup = page.locator("#android-https");
+    await expect(setup).toBeVisible();
+    await expect(setup.getByRole("link", { name: "Download the public CA certificate" })).toHaveAttribute("href", "ca.crt");
+    await expect(setup).toContainText("uci set uhttpd.main.cert=");
+    await expect(setup).toContainText("including LuCI");
+  });
+
   test("source-toggle-shows-hidden-source-and-is-remembered", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
     await page.locator("#chips .chip", { hasText: "HealthSync" }).locator("input").check();
     await expect(page.locator('.src[data-src="healthsync"]')).toBeVisible();
-    await expect(field(page, "healthsync", "GOOGLE_REFRESH_TOKEN")).toBeVisible();
+    await expect(await openField(page, "healthsync", "GOOGLE_REFRESH_TOKEN")).toBeVisible();
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.locator('.src[data-src="healthsync"]')).toBeVisible();
     await page.locator("#chips .chip", { hasText: "Club leaderboard" }).locator("input").uncheck();
@@ -99,7 +129,7 @@ test.describe("settings-page", () => {
 
   test("secret-is-masked-revealable-and-editable", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    const inp = field(page, "my", "STRAVA_REFRESH_TOKEN");
+    const inp = await openField(page, "my", "STRAVA_REFRESH_TOKEN");
     await expect(inp).toHaveAttribute("type", "password");
     await expect(inp).toHaveValue("");
     await expect(inp).toHaveAttribute("placeholder", /set/);
@@ -116,7 +146,7 @@ test.describe("settings-page", () => {
 
   test("edit-save-reload-and-restore", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    const inp = field(page, "my", "STRAVA_MY_MAX_PAGES");
+    const inp = await openField(page, "my", "STRAVA_MY_MAX_PAGES");
     await expect(inp).toHaveValue("20");
     await inp.fill("23");
     const reqPromise = page.waitForRequest((r) => r.url().endsWith("/cgi-bin/config-edit") && r.method() === "POST");
@@ -124,16 +154,16 @@ test.describe("settings-page", () => {
     const body = (await reqPromise).postDataJSON();
     expect(body).toEqual({ file: "my", set: { STRAVA_MY_MAX_PAGES: "23" }, unset: [] });
     await expect(page.locator("#msg")).toContainText("Saved");
-    await expect(field(page, "my", "STRAVA_MY_MAX_PAGES")).toHaveValue("23");
+    await expect(await openField(page, "my", "STRAVA_MY_MAX_PAGES")).toHaveValue("23");
     await expect(page.locator("#dirty")).toHaveText("No changes");
-    await field(page, "my", "STRAVA_MY_MAX_PAGES").fill("20");
+    await (await openField(page, "my", "STRAVA_MY_MAX_PAGES")).fill("20");
     await page.locator("#save-btn").click();
     await expect(page.locator("#msg")).toContainText("Saved");
   });
 
   test("invalid-value-shows-error-and-saves-nothing", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    await field(page, "my", "STRAVA_MY_MAX_PAGES").fill("many");
+    await (await openField(page, "my", "STRAVA_MY_MAX_PAGES")).fill("many");
     await page.locator("#save-btn").click();
     await expect(page.locator("#msg")).toContainText("must be a number");
     await expect(page.locator("#msg")).toHaveClass(/err/);
@@ -142,13 +172,14 @@ test.describe("settings-page", () => {
 
   test("unset-button-sends-unset-and-discard-reverts", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
+    await openField(page, "my", "STRAVA_MY_MAX_PAGES");
     const row = page.locator('.src[data-src="my"] .row', { has: page.locator("#f-my-STRAVA_MY_MAX_PAGES") });
     await row.locator(".unset-btn").click();
     await expect(page.locator("#dirty")).toHaveText("1 unsaved change");
-    await expect(field(page, "my", "STRAVA_MY_MAX_PAGES")).toBeDisabled();
+    await expect(await openField(page, "my", "STRAVA_MY_MAX_PAGES")).toBeDisabled();
     await page.locator("#discard-btn").click();
     await expect(page.locator("#dirty")).toHaveText("No changes");
-    await expect(field(page, "my", "STRAVA_MY_MAX_PAGES")).toBeEnabled();
+    await expect(await openField(page, "my", "STRAVA_MY_MAX_PAGES")).toBeEnabled();
   });
 
   test("long-text-values-wrap-and-are-fully-visible", async ({ page }) => {
@@ -156,7 +187,7 @@ test.describe("settings-page", () => {
     expect((await post({ file: "leaderboard", set: { STRAVA_MERGE_ATHLETES: long }, unset: [] })).ok).toBe(true);
     try {
       await page.goto(URLS.settings, { waitUntil: "networkidle" });
-      const ta = field(page, "leaderboard", "STRAVA_MERGE_ATHLETES");
+      const ta = await openField(page, "leaderboard", "STRAVA_MERGE_ATHLETES");
       expect(await ta.evaluate((e) => e.tagName)).toBe("TEXTAREA");
       await expect(ta).toHaveValue(long);
       // nothing clipped: the box grew to its content
@@ -195,6 +226,7 @@ test.describe("settings-page", () => {
     await expect(row.locator(".defnote")).toContainText("api");
     await expect(page.locator("#f-my-STRAVA_MY_SOURCE option:checked")).toHaveText("(not set)");
     // a variable that IS set shows no default note
+    await openField(page, "my", "STRAVA_MY_MAX_PAGES");
     const set = page.locator('.src[data-src="my"] .row', { has: page.locator("#f-my-STRAVA_MY_MAX_PAGES") });
     await expect(set.locator(".defnote")).toHaveCount(0);
   });
@@ -209,10 +241,10 @@ test.describe("settings-page", () => {
 
   test("typed-controls-select-and-bool", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    const src = field(page, "my", "STRAVA_MY_SOURCE");
+    const src = await openField(page, "my", "STRAVA_MY_SOURCE");
     expect(await src.evaluate((e) => e.tagName)).toBe("SELECT");
     expect(await src.locator("option").allTextContents()).toEqual(["(not set)", "api", "scrape"]);
-    const prune = field(page, "my", "STRAVA_MY_PRUNE_DELETED");
+    const prune = await openField(page, "my", "STRAVA_MY_PRUNE_DELETED");
     expect(await prune.evaluate((e) => e.tagName)).toBe("SELECT");
     await expect(prune).toHaveValue("1");
   });
@@ -221,10 +253,10 @@ test.describe("settings-page", () => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
     await page.locator("#q").fill("birth year");
     await expect(page.locator('.src[data-src="my"] .row:not(.hidden)')).toHaveCount(1);
-    await expect(field(page, "my", "STRAVA_MY_BIRTH_YEAR")).toBeVisible();
+    await expect(await openField(page, "my", "STRAVA_MY_BIRTH_YEAR")).toBeVisible();
     // underscores in names match spaces in the query
     await page.locator("#q").fill("max pages");
-    await expect(field(page, "my", "STRAVA_MY_MAX_PAGES")).toBeVisible();
+    await expect(await openField(page, "my", "STRAVA_MY_MAX_PAGES")).toBeVisible();
     await page.locator("#q").fill("zzz-no-such-setting");
     await expect(page.locator("#state")).toContainText("No settings match");
   });
@@ -232,9 +264,9 @@ test.describe("settings-page", () => {
 
   test("source-mode-switches-required-options", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    const id = field(page, "my", "STRAVA_CLIENT_ID");
-    const cookie = field(page, "my", "STRAVA_SESSION_COOKIE");
-    const src = field(page, "my", "STRAVA_MY_SOURCE");
+    const id = await openField(page, "my", "STRAVA_CLIENT_ID");
+    const cookie = await openField(page, "my", "STRAVA_SESSION_COOKIE");
+    const src = await openField(page, "my", "STRAVA_MY_SOURCE");
     const rowOf = (k) => page.locator('.src[data-src="my"] .row', { has: page.locator(`#f-my-${k}`) });
     // default source = api: API credentials shown + marked required, cookie hidden
     await expect(id).toBeVisible();
@@ -254,8 +286,8 @@ test.describe("settings-page", () => {
 
   test("live-validation-flags-bad-values-and-blocks-save", async ({ page }) => {
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
-    const src = field(page, "my", "STRAVA_MY_SOURCE");
-    const cookie = field(page, "my", "STRAVA_SESSION_COOKIE");
+    const src = await openField(page, "my", "STRAVA_MY_SOURCE");
+    const cookie = await openField(page, "my", "STRAVA_SESSION_COOKIE");
     const rowOf = (k) => page.locator('.src[data-src="my"] .row', { has: page.locator(`#f-my-${k}`) });
     await src.selectOption("scrape");
     await cookie.fill("_strava4_session=abcdefghijklmnopqrstuvwxyz");
@@ -268,7 +300,7 @@ test.describe("settings-page", () => {
     await expect(rowOf("STRAVA_SESSION_COOKIE").locator(".errmsg")).toHaveText("");
     // numeric id: letters rejected
     await src.selectOption("api");
-    await field(page, "my", "STRAVA_CLIENT_ID").fill("12ab");
+    await (await openField(page, "my", "STRAVA_CLIENT_ID")).fill("12ab");
     await expect(rowOf("STRAVA_CLIENT_ID").locator(".errmsg")).toContainText("digits only");
     await page.locator("#discard-btn").click();
   });
@@ -327,7 +359,7 @@ test.describe("settings-apply-paths", () => {
     page.on("dialog", (d) => d.accept());
     await page.goto(URLS.settings, { waitUntil: "networkidle" });
     await expect(page.locator(".applybox")).toHaveCount(0);
-    await field(page, "my", "STRAVA_MY_STATE_DIR").fill(dest);
+    await (await openField(page, "my", "STRAVA_MY_STATE_DIR")).fill(dest);
     await page.locator("#save-btn").click();
     const box = page.locator('.src[data-src="my"] .applybox');
     await expect(box).toBeVisible();

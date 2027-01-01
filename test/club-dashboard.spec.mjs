@@ -552,6 +552,17 @@ test.describe("club-year-review-stats", () => {
     expect(await card("Cycle Club").locator(".yr-streaks").count()).toBe(0);
   });
 
+  test("top-five-by-moving-time", async () => {
+    const runs = await items("Run Club", ".yr-moving-time");
+    expect(runs).toHaveLength(3);
+    expect(runs[0]).toContain("Cy C — 27 h 46 m");
+    expect(runs[1]).toContain("Ada A — 5 h 20 m");
+    expect(runs[2]).toContain("Bea B — 4 h 15 m");
+    const rides = await items("Cycle Club", ".yr-moving-time");
+    expect(rides).toHaveLength(2);
+    expect(rides[0]).toContain("Eli E — 11 h 6 m");
+  });
+
   test("long-distances-use-club-sport-thresholds", async () => {
     const runs = await items("Run Club", ".yr-long");
     expect(runs).toHaveLength(3);

@@ -926,6 +926,14 @@ function topClimbers(people){
   }).filter(function(p){return p.elev>0;})
     .sort(function(a,b){return b.elev-a.elev||byName(a,b);}).slice(0,5);
 }
+function topMovingTime(people){
+  return people.map(function(p){
+    var time=0;
+    p.acts.forEach(function(a){time+=Number(a.moving_time)||0;});
+    return {firstname:p.firstname,lastname:p.lastname,time:time,count:p.acts.length};
+  }).filter(function(p){return p.time>0;})
+    .sort(function(a,b){return b.time-a.time||byName(a,b);}).slice(0,5);
+}
 // Each athlete's single activity with the most elevation gain (earliest on a tie).
 function biggestClimbs(people){
   function gain(a){return Number(a.total_elevation_gain)||0;}
@@ -990,6 +998,12 @@ function renderAthleteStats(acts,n2p,family){
   var streaks=weekStreaks(people);
   if(streaks.length)html+='<div class="yr-sub">Consistency</div><ul class="yr-list yr-streaks">'+streaks.map(function(p){
     return '<li>&#128293; '+esc(personName(p))+' &mdash; '+p.streak+' weeks in a row <span>'+p.weeks+' active weeks</span></li>';
+  }).join("")+'</ul>';
+  var movers=topMovingTime(people);
+  if(movers.length)html+='<div class="yr-sub">Top 5 by moving time</div><ul class="yr-list yr-moving-time">'+movers.map(function(p){
+    var seconds=Math.round(p.time),hours=Math.floor(seconds/3600),minutes=Math.floor((seconds%3600)/60);
+    var duration=hours+' h'+(minutes?' '+minutes+' m':'');
+    return '<li>&#9201; '+esc(personName(p))+' &mdash; '+duration+' <span>'+p.count+' '+(p.count===1?'activity':'activities')+'</span></li>';
   }).join("")+'</ul>';
   var longs=longDistances(people,family);
   if(longs.length)html+='<div class="yr-sub">Long '+(family==="run"?'runs':'rides')+'</div><ul class="yr-list yr-long">'+longs.map(function(p){
