@@ -729,10 +729,13 @@ function athKey(a,n2p){
   var fn=a.firstname||"",ln=a.lastname||"";
   return n2p[hasLetter(ln)?fn+"|"+ln:fn+"|"]||fn+"|"+ln;
 }
-function yearWindow(year){
-  var months=[];
+function monthKey(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);}
+// Months of the year that have started; future months are left out.
+function yearWindow(year,now){
+  var months=[],current=monthKey(now);
   for(var i=0;i<12;i++){
     var key=String(year)+"-"+("0"+(i+1)).slice(-2);
+    if(key>current)break;
     months.push({key:key,label:MONTHS[i]+" "+year});
   }
   return months;
@@ -773,16 +776,20 @@ function podiumLeaders(acts,months,n2p){
       ((a.firstname+" "+a.lastname).localeCompare(b.firstname+" "+b.lastname));})
     .slice(0,5);
 }
+// Note for a club whose history starts inside the period, or that has no data in it.
+// Months without activities in an older club are not missing data.
 function podiumCoverage(acts,months){
-  var covered={};
+  if(!months.length)return null;
+  var covered={},earliest="";
   months.forEach(function(month){covered[month.key]=false;});
   (acts||[]).forEach(function(activity){
     if(!activity.date)return;
     var key=activity.date.slice(0,7);
+    if(!earliest||key<earliest)earliest=key;
     if(Object.prototype.hasOwnProperty.call(covered,key))covered[key]=true;
   });
   var count=Object.keys(covered).filter(function(key){return covered[key];}).length;
-  if(count===months.length)return null;
+  if(count===months.length||(count&&earliest<months[0].key))return null;
   var first=null;
   for(var i=0;i<months.length;i++){
     if(covered[months[i].key]){first=months[i];break;}
@@ -790,10 +797,10 @@ function podiumCoverage(acts,months){
   return {count:count,first:first};
 }
 function renderPodiumSummary(clubs,months,year,now){
-  var partial=+year===now.getFullYear();
-  var period=partial?" "+year+" through "+MONTHS[now.getMonth()]:" "+year;
+  var period=" "+year;
+  if(+year===now.getFullYear())period+=months.length?" through "+MONTHS[months.length-1]+" (completed months)":" (no completed month yet)";
   var html='<div class="podium-section"><h2 id="podium-heading">Podium standings</h2>'+
-    '<p class="podium-note">Top 5 by points across'+period+' · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
+    '<p class="podium-note">Top 5 by points across'+period+' · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs whose data starts during this period show their start month.</p>'+
     '<div class="podium-legend" aria-label="Bar chart legend">'+
     '<span><i class="podium-key podium-first"></i>1st-place points</span>'+
     '<span><i class="podium-key podium-second"></i>2nd-place points</span>'+
@@ -805,9 +812,9 @@ function renderPodiumSummary(clubs,months,year,now){
       '<h3 class="podium-club">'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
     if(coverage){
       if(coverage.first){
-        html+='<div class="podium-coverage">Data available since '+esc(coverage.first.label)+' ('+coverage.count+' of 12 months)</div>';
+        html+='<div class="podium-coverage">Data available since '+esc(coverage.first.label)+' ('+coverage.count+' of '+months.length+' months)</div>';
       }else{
-        html+='<div class="podium-coverage">No activity data in the last 12 months.</div>';
+        html+='<div class="podium-coverage">No activity data in this period.</div>';
       }
     }
     if(!leaders.length){
@@ -897,6 +904,11 @@ function reviewYears(clubs){
   var seen={};
   clubs.forEach(function(c){c.activities.forEach(function(a){if(a.date)seen[a.date.slice(0,4)]=1;});});
   return Object.keys(seen).sort().reverse();
+}
+// Latest year with data, but in January (no completed month yet) the previous one.
+function defaultYear(years,now){
+  if(years.length>1&&now.getMonth()===0&&years[0]===String(now.getFullYear()))return years[1];
+  return years[0]||null;
 }
 function yearMonthTotals(acts){
   var t=[0,0,0,0,0,0,0,0,0,0,0,0];
@@ -1190,16 +1202,17 @@ function render(now){
     return {activities:acts,n2p:buildAthReg(acts),title:title,sport:club.club&&club.club.sport_type||""};
   });
   var yrs=reviewYears(clubData);
-  if(yrs.indexOf(String(reviewYear))<0)reviewYear=yrs[0]||null;
+  if(yrs.indexOf(String(reviewYear))<0)reviewYear=defaultYear(yrs,today);
   var yearSelect=document.getElementById("year-select");
   if(yearSelect){
     yearSelect.innerHTML=yrs.map(function(y){return '<option value="'+y+'"'+(y===String(reviewYear)?' selected':'')+'>'+y+'</option>';}).join("");
     yearSelect.onchange=function(){reviewYear=yearSelect.value;render(today);};
   }
   var year=String(reviewYear||today.getFullYear());
-  var months=yearWindow(year);
-  var start=months[months.length-1].key;
-  podiumSummary.innerHTML=renderPodiumSummary(clubData,months,year,today);
+  var months=yearWindow(year,today);
+  // The running month is not final, so it earns no podium points yet.
+  var completed=months.filter(function(m){return m.key<monthKey(today);});
+  podiumSummary.innerHTML=renderPodiumSummary(clubData,completed,year,today);
   document.getElementById("top5-km").innerHTML=renderTop5Km(clubData,year);
   yearReview.innerHTML=reviewYear?renderYearReview(clubData,reviewYear,now||new Date()):'';
   var html='<div class="table-wrap"><table class="monthly-table"><thead><tr><th>Month</th>';
