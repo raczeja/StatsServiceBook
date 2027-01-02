@@ -1332,7 +1332,7 @@ function render(){
 function load(keep){
   var _kept=keep?{y:selYear,m:selMonth,s:selSport}:null;
   if(!keep) progressStart();
-  fetch("activities.json",{cache:"no-cache"})
+  return fetch("activities.json",{cache:"no-cache"})
     .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
     .then(function(d){
       DATA=d; ALL_ACTS=(d.activities||[]);
@@ -1401,7 +1401,7 @@ document.getElementById("yearSel").addEventListener("change",function(){
 });
 load();
 // Called by offline.js when a sync rewrote activities.json.
-window.onDataChanged=function(){ load(true); };
+window.onDataChanged=function(){ return load(true); };
 (function(){
   var STATS_SEC_KEY='ssb-stats-sec';
   var STATS_SEC_DEFAULT=['kpis','last-year','goals','weekly-goals','records','top10','year','monthly-chart','monthly-table','comparison','sport','dow'];

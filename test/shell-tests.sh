@@ -4563,7 +4563,7 @@ if grep -q -- '-running\$|' "$_off_tmp/sw.js"; then ok "$S" "sw.js-regex-unexpan
 for _pat in "CACHE = 'ssb-offline" "unpkg.com/leaflet@1.9.4" "event.request\|e.request" "ssb: 'online'" "bike-service|bike-assign|ride-goals"; do
     if grep -q "$_pat" "$_off_tmp/sw.js"; then ok "$S" "sw-has-$(printf '%s' "$_pat" | tr -c 'a-z0-9' '-')"; else err "$S" "sw-has-$_pat" "pattern not found"; fi
 done
-if grep -q "SOFT = " "$_off_tmp/sw.js" && grep -q "setTimeout(function () { finish(m); }, SOFT)" "$_off_tmp/sw.js"; then ok "$S" "sw-serves-cache-after-soft-timeout"; else err "$S" "sw-serves-cache-after-soft-timeout" "soft-timeout race missing"; fi
+if grep -q "SOFT = " "$_off_tmp/sw.js" && grep -q "finish(serve(m)); }, cgi ? CGI_SOFT : SOFT)" "$_off_tmp/sw.js"; then ok "$S" "sw-serves-cache-after-soft-timeout"; else err "$S" "sw-serves-cache-after-soft-timeout" "soft-timeout race missing"; fi
 if grep -q "req.method !== 'GET'" "$_off_tmp/sw.js"; then ok "$S" "sw-ignores-non-get"; else err "$S" "sw-ignores-non-get" "SW must not touch POST"; fi
 if grep -q "OFFLINE_CFG" "$_off_tmp/offline.js" && grep -q "HEAD" "$_off_tmp/offline.js"; then ok "$S" "offline-js-cfg-and-probe"; else err "$S" "offline-js-cfg-and-probe" "missing OFFLINE_CFG or HEAD probe"; fi
 # PWA manifest + icon (default = My Activities; PWA_NAME overrides for the leaderboard).

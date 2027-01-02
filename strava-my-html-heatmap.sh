@@ -299,7 +299,7 @@ function decodePolyline(str){
   return pts;
 }
 
-function applyFilter(periodVal){
+function applyFilter(periodVal, keepView){
   var sportVal = document.getElementById('sport').value;
   var acts, from;
   if(periodVal === 'all'){
@@ -335,7 +335,7 @@ function applyFilter(periodVal){
       radius:5, blur:8, minOpacity:0.4, max:5,
       gradient:{0.3:'#0055ff',0.55:'#fc4c02',0.8:'#ff8c00',1:'#ffff00'}
     }).addTo(map);
-    map.fitBounds(L.latLngBounds(pts),{padding:[30,30],animate:false});
+    if(!keepView) map.fitBounds(L.latLngBounds(pts),{padding:[30,30],animate:false});
   }
 
   var n = acts.length;
@@ -344,15 +344,8 @@ function applyFilter(periodVal){
     (pts.length ? ' · ' + pts.length.toLocaleString() + ' pts' : '');
 }
 
-progressStart();
-fetch('heatmap.json',{cache:'no-cache'})
-  .then(function(r){ return r.json(); })
-  .then(function(data){
-    allData = data;
-    progressDone();
-    var el = document.getElementById('msg');
-    if(el) el.style.display = 'none';
-
+// Build both dropdowns from the data, with the default choices selected.
+function fillSelectors(data){
     // --- Period dropdown ---
     var ymap = {};
     for(var i=0;i<data.length;i++){
@@ -360,6 +353,7 @@ fetch('heatmap.json',{cache:'no-cache'})
     }
     var ys = Object.keys(ymap).sort().reverse();
     var psel = document.getElementById('period');
+    psel.innerHTML = '';
     var popts = [
       {v:'w90', l:'Last 3 months'},
       {v:'all', l:'All time'},
@@ -381,6 +375,7 @@ fetch('heatmap.json',{cache:'no-cache'})
     }
     var sports = Object.keys(smap).sort();
     var ssel = document.getElementById('sport');
+    ssel.innerHTML = '';
     // "All sports" first (empty value), then each sport alphabetically
     var so = document.createElement('option');
     so.value = ''; so.textContent = 'All sports';
@@ -393,9 +388,42 @@ fetch('heatmap.json',{cache:'no-cache'})
     // Default to Ride if present, otherwise first sport, otherwise All sports
     if(smap['Ride']) ssel.value = 'Ride';
     else if(sports.length) ssel.value = sports[0];
+}
 
-    psel.addEventListener('change', function(){ applyFilter(psel.value); });
-    ssel.addEventListener('change', function(){ applyFilter(psel.value); });
+function loadJson(){
+  return fetch('heatmap.json',{cache:'no-cache'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  });
+}
+// Called by offline.js when a sync rewrote heatmap.json: keep the filters and the map view.
+window.onDataChanged = function(){
+  return loadJson().then(function(data){
+    var psel = document.getElementById('period'), ssel = document.getElementById('sport');
+    var first = !psel.options.length, p = psel.value, s = ssel.value;
+    function has(sel,v){ return [].some.call(sel.options,function(o){ return o.value===v; }); }
+    allData = data;
+    fillSelectors(data);
+    if(!first){
+      if(has(psel,p)) psel.value = p;
+      if(has(ssel,s)) ssel.value = s;
+    }
+    var el = document.getElementById('msg');
+    if(el) el.style.display = 'none';
+    applyFilter(psel.value, !first);
+  });
+};
+
+document.getElementById('period').addEventListener('change', function(){ applyFilter(this.value); });
+document.getElementById('sport').addEventListener('change', function(){ applyFilter(document.getElementById('period').value); });
+progressStart();
+loadJson()
+  .then(function(data){
+    allData = data;
+    progressDone();
+    var el = document.getElementById('msg');
+    if(el) el.style.display = 'none';
+    fillSelectors(data);
     applyFilter('w90');
     // Reveal the map only after the first fitBounds has positioned it, so the
     // initial world-view render + tile reload doesn't flash ("blink") on open.
