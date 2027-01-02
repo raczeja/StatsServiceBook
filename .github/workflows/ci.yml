@@ -453,10 +453,10 @@ jobs:
         with:
           result-files: ${{ steps.stats-inputs.outputs.files }}
           site-directory: site
-          stats-subdirectory: reusable-stats
+          stats-subdirectory: stats
           history-days: 30
           report-name: CI test results
-          dashboard-url: https://raczeja.github.io/StatsServiceBook/reusable-stats/
+          dashboard-url: https://raczeja.github.io/StatsServiceBook/stats/
           detailed-statistics: "true"
           playwright-results-directory: downloaded-results
           shell-test-results: downloaded-shell-report/shell-tests.xml
