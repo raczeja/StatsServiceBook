@@ -93,7 +93,7 @@ cat > "$WEB_DIR/index.html" <<'HTML'
 </head>
 <body>
 <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.25rem"><h1 style="margin:0">🏆 Club Leaderboard</h1><button id="theme-tog">🌙</button></div>
-<div class="nav"><a href="monthly.html">📅 Monthly top 3</a> <a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a> <a href="me/settings.html">&#9881; Settings</a></div>
+<div class="nav"><a href="monthly.html">📅 Club year summary</a> <a href="me/">&#8594; My Activities</a> <a href="me/bike.html">🔧 Bike service</a> <a href="me/stats.html">📊 My Stats</a> <a href="me/heatmap.html">&#128506; Heatmap</a> <a href="me/data-quality.html">&#128203; Data completeness</a> <a href="me/settings.html">&#9881; Settings</a></div>
 <div class="filters">
   <label>Year <select id="year"></select></label>
   <label>Month <select id="month"></select></label>
@@ -126,7 +126,6 @@ function getLastWeekRange(){
   function fmt(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
   return {from:fmt(lm),to:fmt(ls)};
 }
-
 function fallbackToLatestMonth(acts, year, month) {
   var y = year, m = month;
   for (var i = 0; i < 24; i++) {
@@ -600,7 +599,7 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;</script>
-<title>Monthly Club Top 3</title>
+<title>Club Year Summary</title>
 <style>
   :root{--bg:#fafafa;--surface:#fff;--surface-2:#f5f5f5;--text:#222;--text-2:#444;--text-3:#666;--border:#eee;--border-2:#ccc;--row-alt:#fafafa;--accent:#fc4c02}
   @media(prefers-color-scheme:dark){:root{--bg:#121212;--surface:#1e1e1e;--surface-2:#252525;--text:#e0e0e0;--text-2:#b0b0b0;--text-3:#909090;--border:#2a2a2a;--border-2:#3a3a3a;--row-alt:#1a1a1a}}
@@ -654,7 +653,24 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
   .yr-club{font-size:.95rem;font-weight:700;margin:0 0 .55rem}
   .yr-head{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.5rem 0 .25rem}
   .yr-head h2{margin:0}
-  .yr-head select{font:inherit;padding:.25rem .5rem;border:1px solid var(--border-2);border-radius:.4rem;background:var(--surface);color:var(--text)}
+  .page-year{display:flex;align-items:center;gap:.55rem;margin:.65rem 0 1rem;font-size:.9rem;font-weight:600}
+  .page-year select,.yr-head select{font:inherit;padding:.25rem .5rem;border:1px solid var(--border-2);border-radius:.4rem;background:var(--surface);color:var(--text)}
+  .top5-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.65rem}
+  .top5-card{background:var(--surface);border:1px solid var(--border-2);border-radius:.7rem;padding:.7rem .8rem}
+  .top5-card h3{margin:0 0 .55rem}
+  .top5-section{margin:.5rem 0 .75rem}
+  .top5-label{font-size:.75rem;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.35rem}
+  .top5-since{font-weight:400;text-transform:none;letter-spacing:0;font-size:.7rem}
+  .top5-list{display:flex;flex-direction:column;gap:.3rem}
+  .top5-item{display:flex;align-items:center;gap:.6rem;background:var(--surface-2);border:1px solid var(--border);border-radius:.4rem;padding:.4rem .7rem}
+  .top5-rank{font-weight:700;font-size:.9rem;color:var(--text-3);min-width:1.4rem;text-align:right;flex-shrink:0}
+  .top5-rank.r1{color:#fc4c02}
+  .top5-avatar{width:1.8rem;height:1.8rem;border-radius:50%;object-fit:cover;flex-shrink:0}
+  .top5-avatar-ph{width:1.8rem;height:1.8rem;border-radius:50%;background:var(--border-2);flex-shrink:0}
+  .top5-name{font-size:.9rem;font-weight:500}
+  .top5-dist{font-weight:700;color:#fc4c02;font-size:.9rem;font-variant-numeric:tabular-nums}
+  .top5-sub{font-size:.75rem;color:var(--text-3)}
+  .top5-bar{height:3px;background:#fc4c02;border-radius:2px;margin-top:2px;opacity:.6}
   .yr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.5rem;margin:.2rem 0 .8rem}
   .yr-tile{background:var(--surface-2);border-radius:.5rem;padding:.5rem .6rem}
   .yr-tile b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
@@ -676,10 +692,12 @@ cat > "$WEB_DIR/monthly.html" <<'HTML'
 <script src="offline.js"></script>
 </head>
 <body>
-<h1>📅 Monthly Club Top 3</h1>
+<h1>📅 Club Year Summary</h1>
+<div class="page-year"><label for="year-select">Year</label><select id="year-select" aria-label="Year"></select></div>
 <div class="nav"><a href="index.html">🏆 Club leaderboard</a> <a href="me/settings.html">&#9881; Settings</a></div>
 <div class="meta" id="meta">Loading…</div>
 <section id="podium-summary" aria-labelledby="podium-heading"></section>
+<section id="top5-km" aria-labelledby="top5-heading"></section>
 <section id="year-review" aria-labelledby="yr-heading"></section>
 <main id="board"></main>
 <script>
@@ -711,12 +729,11 @@ function athKey(a,n2p){
   var fn=a.firstname||"",ln=a.lastname||"";
   return n2p[hasLetter(ln)?fn+"|"+ln:fn+"|"]||fn+"|"+ln;
 }
-function monthWindow(now){
+function yearWindow(year){
   var months=[];
-  for(var i=1;i<=12;i++){
-    var d=new Date(now.getFullYear(),now.getMonth()-i,1);
-    var key=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);
-    months.push({key:key,label:MONTHS[d.getMonth()]+" "+d.getFullYear()});
+  for(var i=0;i<12;i++){
+    var key=String(year)+"-"+("0"+(i+1)).slice(-2);
+    months.push({key:key,label:MONTHS[i]+" "+year});
   }
   return months;
 }
@@ -767,14 +784,16 @@ function podiumCoverage(acts,months){
   var count=Object.keys(covered).filter(function(key){return covered[key];}).length;
   if(count===months.length)return null;
   var first=null;
-  for(var i=months.length-1;i>=0;i--){
+  for(var i=0;i<months.length;i++){
     if(covered[months[i].key]){first=months[i];break;}
   }
   return {count:count,first:first};
 }
-function renderPodiumSummary(clubs,months){
+function renderPodiumSummary(clubs,months,year,now){
+  var partial=+year===now.getFullYear();
+  var period=partial?" "+year+" through "+MONTHS[now.getMonth()]:" "+year;
   var html='<div class="podium-section"><h2 id="podium-heading">Podium standings</h2>'+
-    '<p class="podium-note">Top 5 by points across the last 12 completed months · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
+    '<p class="podium-note">Top 5 by points across'+period+' · 1st = 3 points, 2nd = 2, 3rd = 1. Clubs with less than 12 months of data show their start month.</p>'+
     '<div class="podium-legend" aria-label="Bar chart legend">'+
     '<span><i class="podium-key podium-first"></i>1st-place points</span>'+
     '<span><i class="podium-key podium-second"></i>2nd-place points</span>'+
@@ -811,6 +830,53 @@ function renderPodiumSummary(clubs,months){
           contributions.map(function(part){return '<span class="'+part.className+'" style="width:'+((part.points/maxPoints)*100).toFixed(1)+'%"></span>';}).join("")+
           '</div></div>';
       });
+    }
+    html+='</section>';
+  });
+  return html+'</div></div>';
+}
+function topFiveKm(acts,year,n2p){
+  var map={};
+  acts.forEach(function(a){
+    if(!a.date||a.date.slice(0,4)!==String(year))return;
+    var k=athKey(a,n2p);
+    if(!map[k])map[k]={fn:a.firstname||"",ln:a.lastname||"",dist:0,cnt:0,pm:a.profile_medium||""};
+    else map[k].ln=pickLastname(map[k].ln,a.lastname||"");
+    map[k].dist+=Number(a.distance)||0;map[k].cnt++;
+    if(a.profile_medium&&!map[k].pm)map[k].pm=a.profile_medium;
+  });
+  return Object.keys(map).map(function(k){return map[k];})
+    .sort(function(a,b){return b.dist-a.dist||((a.fn+" "+a.ln).localeCompare(b.fn+" "+b.ln));}).slice(0,5);
+}
+function renderTop5Km(clubs,year){
+  var html='<div class="podium-section"><h2 id="top5-heading">Top 5 by km</h2>'+
+    '<p class="podium-note">Five athletes with the most distance in '+esc(year)+' for each club.</p><div class="top5-grid">';
+  clubs.forEach(function(club){
+    var top=topFiveKm(club.activities,year,club.n2p);
+    var allTimeFirst=club.activities.reduce(function(mn,a){return a.date&&(!mn||a.date<mn)?a.date:mn;} ,'');
+    var firstDate=top.length?club.activities.reduce(function(mn,a){
+      return a.date&&a.date.slice(0,4)===String(year)&&(!mn||a.date<mn)?a.date:mn;
+    },''):'';
+    var sinceStr=(allTimeFirst&&allTimeFirst.slice(0,4)===String(year)&&firstDate)
+      ? ' <span class="top5-since">since '+esc(firstDate)+'</span>' : '';
+    html+='<section class="top5-card" aria-label="'+esc(club.title)+' Top 5 by km">'+
+      '<h3>'+clubSportIcon(club.sport)+' '+esc(club.title)+'</h3>';
+    if(!top.length){
+      html+='<div class="empty">No activities in '+esc(year)+'.</div>';
+    }else{
+      var maxDist=top[0].dist||1;
+      html+='<div class="top5-section"><div class="top5-label">Top 5 &middot; '+esc(year)+sinceStr+'</div><div class="top5-list">';
+      top.forEach(function(m,i){
+        var rank=i+1,pct=Math.max(5,Math.round(m.dist/maxDist*100));
+        var av=m.pm?'<img class="top5-avatar" src="'+esc(m.pm)+'" alt="">':'<div class="top5-avatar-ph"></div>';
+        html+='<div class="top5-item">'+
+          '<span class="top5-rank'+(rank===1?' r1':'')+'">#'+rank+'</span>'+av+
+          '<div style="flex:1;min-width:0"><div class="top5-name">'+esc(m.fn)+' '+esc(m.ln)+'</div>'+
+          '<div class="top5-bar" style="width:'+pct+'%"></div></div>'+
+          '<div style="text-align:right;flex-shrink:0"><div class="top5-dist">'+fmtKm(m.dist)+' km</div>'+
+          '<div class="top5-sub">'+m.cnt+' activities</div></div></div>';
+      });
+      html+='</div></div>';
     }
     html+='</section>';
   });
@@ -1071,9 +1137,7 @@ function recordLi(icon,label,a,val){
 function renderYearReview(clubs,year,now){
   var years=reviewYears(clubs);
   if(!years.length)return '';
-  var opts=years.map(function(y){return '<option value="'+y+'"'+(y===String(year)?' selected':'')+'>'+y+'</option>';}).join("");
-  var html='<div class="podium-section"><div class="yr-head"><h2 id="yr-heading">Year in review</h2>'+
-    '<select id="yr-select" aria-label="Year">'+opts+'</select></div>'+
+  var html='<div class="podium-section"><div class="yr-head"><h2 id="yr-heading">Year in review</h2></div>'+
     '<p class="yr-note">Season totals, month champions, consistency, long distances, top climbers, biggest climbs, milestones and single-activity records for the selected year. Fastest counts rides from 20 km and other activities from 5 km.</p><div class="yr-grid">';
   clubs.forEach(function(club){
     var acts=club.activities.filter(function(a){return a.date&&a.date.slice(0,4)===String(year);});
@@ -1118,20 +1182,26 @@ function rankList(people){
 }
 function render(now){
   if(!DATA)return;
-  var months=monthWindow(now||new Date());
-  var start=months[months.length-1].key;
+  var today=now||new Date();
   var clubs=DATA.clubs||[];
   var clubData=clubs.map(function(club){
     var acts=club.activities||[];
     var title=club.club&&club.club.name?club.club.name:"Club "+(club.clubId||"");
     return {activities:acts,n2p:buildAthReg(acts),title:title,sport:club.club&&club.club.sport_type||""};
   });
-  podiumSummary.innerHTML=renderPodiumSummary(clubData,months);
   var yrs=reviewYears(clubData);
   if(yrs.indexOf(String(reviewYear))<0)reviewYear=yrs[0]||null;
+  var yearSelect=document.getElementById("year-select");
+  if(yearSelect){
+    yearSelect.innerHTML=yrs.map(function(y){return '<option value="'+y+'"'+(y===String(reviewYear)?' selected':'')+'>'+y+'</option>';}).join("");
+    yearSelect.onchange=function(){reviewYear=yearSelect.value;render(today);};
+  }
+  var year=String(reviewYear||today.getFullYear());
+  var months=yearWindow(year);
+  var start=months[months.length-1].key;
+  podiumSummary.innerHTML=renderPodiumSummary(clubData,months,year,today);
+  document.getElementById("top5-km").innerHTML=renderTop5Km(clubData,year);
   yearReview.innerHTML=reviewYear?renderYearReview(clubData,reviewYear,now||new Date()):'';
-  var yrSel=document.getElementById("yr-select");
-  if(yrSel)yrSel.onchange=function(){reviewYear=yrSel.value;render(now);};
   var html='<div class="table-wrap"><table class="monthly-table"><thead><tr><th>Month</th>';
   clubData.forEach(function(club){
     html+='<th><div class="club-head"><span>'+clubSportIcon(club.sport)+'</span><span>'+
@@ -1147,7 +1217,7 @@ function render(now){
   });
   html+='</tbody></table></div>';
   board.innerHTML=html;
-  meta.textContent="Top three athletes by distance for each club · Last 12 completed calendar months · "+clubs.length+" club(s) · from "+start;
+  meta.textContent="Top three athletes by distance for each club · "+year+" calendar year · "+clubs.length+" club(s)";
 }
 function loadData(){
   return fetch("activities.json",{cache:"no-cache"})

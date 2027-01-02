@@ -331,11 +331,9 @@ test.describe("club-monthly-top-three", () => {
       fullYearClub.club.name = "Full Coverage Club";
       fullYearClub.activities = [];
       for (let offset = 0; offset < 12; offset++) {
-        const monthIndex = 6 + offset;
-        const year = 2025 + Math.floor(monthIndex / 12);
-        const month = String((monthIndex % 12) + 1).padStart(2, "0");
+        const month = String(offset + 1).padStart(2, "0");
         fullYearClub.activities.push({
-          date: `${year}-${month}-01`,
+          date: `2026-${month}-01`,
           firstname: "Full",
           lastname: "Year",
           distance: 10000,
@@ -344,7 +342,7 @@ test.describe("club-monthly-top-three", () => {
       }
       DATA.clubs.push(runningClub, fullYearClub);
       DATA.clubs[0].activities.push(
-        { date: "2025-06-30", firstname: "Too Old", lastname: "R", distance: 999999, sport_type: "Run" },
+        { date: "2024-06-30", firstname: "Too Old", lastname: "R", distance: 999999, sport_type: "Run" },
         { date: "2025-07-01", firstname: "Window Start", lastname: "R", distance: 50000, sport_type: "Run" },
         { date: "2026-07-01", firstname: "Future", lastname: "R", distance: 999999, sport_type: "Ride" },
       );
@@ -358,13 +356,13 @@ test.describe("club-monthly-top-three", () => {
     expect(jsErrors.length, jsErrors.map((e) => e.message).join("; ")).toBe(0);
   });
 
-  test("renders-last-twelve-completed-months", async () => {
+  test("renders-selected-year-calendar", async () => {
     const months = await page.locator(".monthly-table tbody tr").evaluateAll((els) =>
       els.map((el) => el.querySelector("th[scope=row]").textContent),
     );
     expect(months).toHaveLength(12);
-    expect(months[0]).toBe("June 2026");
-    expect(months[11]).toBe("July 2025");
+    expect(months[0]).toBe("January 2026");
+    expect(months[11]).toBe("December 2026");
   });
 
   test("one-table-has-one-top-three-column-per-club", async () => {
@@ -380,6 +378,16 @@ test.describe("club-monthly-top-three", () => {
     expect(await june.locator("td").nth(1).locator(".rank-entry").allTextContents()).toEqual(["1. Runner One A", "2. Runner Two B", "3. Runner Three C"]);
   });
 
+  test("top-five-by-km-uses-selected-year-and-club-page-style", async () => {
+    const card = page.locator(".top5-card").filter({ hasText: "Sample Running Club" });
+    expect(await card.locator(".top5-label").textContent()).toContain("Top 5 · 2026");
+    expect(await card.locator(".top5-name").allTextContents()).toEqual([
+      "Runner One A", "Runner Four D", "Runner Two B", "Runner Five E", "Runner Three C",
+    ]);
+    expect(await card.locator(".top5-dist").nth(0).textContent()).toBe("95.0 km");
+    expect(await card.locator(".top5-bar").count()).toBe(5);
+  });
+
   test("podium-summary-shows-top-five-and-point-graphics", async () => {
     const summaryBeforeTable = await page.evaluate(() => {
       const summary = document.querySelector("#podium-summary");
@@ -388,8 +396,8 @@ test.describe("club-monthly-top-three", () => {
     });
     expect(summaryBeforeTable).toBe(true);
     expect(await page.locator("#podium-heading").textContent()).toBe("Podium standings");
-    expect(await page.locator(".podium-note").textContent()).toContain("Top 5");
-    expect(await page.locator(".podium-note").textContent()).toContain("last 12 completed months");
+    expect(await page.locator("#podium-summary .podium-note").textContent()).toContain("Top 5");
+    expect(await page.locator("#podium-summary .podium-note").textContent()).toContain("across 2026");
 
     const card = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
     const people = card.locator(".podium-person");
@@ -414,11 +422,13 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("includes-window-start-and-excludes-out-of-window-activities", async () => {
+    await page.selectOption("#year-select", "2025");
     const july = page.locator(".monthly-table tbody tr").filter({ has: page.locator("th[scope=row]", { hasText: "July 2025" }) });
     expect(await july.locator("td").nth(0).textContent()).toContain("Window Start");
     const text = await page.locator(".monthly-table").allTextContents();
     expect(text.join(" ")).not.toContain("Future");
     expect(text.join(" ")).not.toContain("Too Old");
+    await page.selectOption("#year-select", "2026");
   });
 
   test("year-review-renders-between-podium-and-table", async () => {
@@ -429,8 +439,8 @@ test.describe("club-monthly-top-three", () => {
         && !!(yr.compareDocumentPosition(document.querySelector(".monthly-table")) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
     expect(order).toBe(true);
-    expect(await page.locator("#yr-select").inputValue()).toBe("2026");
-    expect(await page.locator("#yr-select option").allTextContents()).toContain("2025");
+    expect(await page.locator("#year-select").inputValue()).toBe("2026");
+    expect(await page.locator("#year-select option").allTextContents()).toContain("2025");
     expect(await page.locator(".yr-card").count()).toBe(await page.evaluate(() => DATA.clubs.length));
   });
 
@@ -452,12 +462,16 @@ test.describe("club-monthly-top-three", () => {
   });
 
   test("year-review-year-selector-switches-year", async () => {
-    await page.selectOption("#yr-select", "2025");
-    expect(await page.locator("#yr-select").inputValue()).toBe("2025");
+    await page.selectOption("#year-select", "2025");
+    expect(await page.locator("#year-select").inputValue()).toBe("2025");
     const card = page.locator(".yr-card").filter({ hasText: "Sample Running Club" });
     expect(await card.textContent()).toContain("No activities in 2025.");
-    await page.selectOption("#yr-select", "2026");
+    expect(await page.locator(".monthly-table tbody tr").first().locator("th").textContent()).toBe("January 2025");
+    expect(await page.locator(".top5-card").filter({ hasText: "Sample Running Club" }).textContent()).toContain("No activities in 2025.");
+    await page.selectOption("#year-select", "2026");
     expect(await page.locator(".yr-card").filter({ hasText: "Sample Running Club" }).locator(".yr-tile").count()).toBe(2);
+    expect(await page.locator(".monthly-table tbody tr").first().locator("th").textContent()).toBe("January 2026");
+    expect(await page.locator(".top5-card").filter({ hasText: "Sample Running Club" }).locator(".top5-name").nth(0).textContent()).toBe("Runner One A");
   });
 
   test("monthly-page-links-back-to-leaderboard", async () => {
@@ -527,9 +541,9 @@ test.describe("club-year-review-stats", () => {
 
   test("comparison-hidden-without-previous-year-data", async () => {
     expect(await card("Cycle Club").textContent()).not.toContain("Compared with");
-    await page.selectOption("#yr-select", "2024");
+    await page.selectOption("#year-select", "2024");
     expect(await page.locator("#year-review").textContent()).not.toContain("Compared with");
-    await page.selectOption("#yr-select", "2025");
+    await page.selectOption("#year-select", "2025");
   });
 
   test("comparison-for-running-year-stops-at-today", async () => {
@@ -580,9 +594,9 @@ test.describe("club-year-review-stats", () => {
     const big = await items("Big Club", ".yr-climbers");
     expect(big).toHaveLength(5);
     expect(big[0]).toContain("Member9 M — 100 m");
-    await page.selectOption("#yr-select", "2024");
+    await page.selectOption("#year-select", "2024");
     expect(await page.locator(".yr-climbers").count()).toBe(0);
-    await page.selectOption("#yr-select", "2025");
+    await page.selectOption("#year-select", "2025");
   });
 
   test("biggest-climbs-one-per-athlete-top-five", async () => {
@@ -596,9 +610,9 @@ test.describe("club-year-review-stats", () => {
     const big = await items("Big Club", ".yr-climbs");
     expect(big).toHaveLength(5);
     expect(big[0]).toContain("Member9 M — 100 m");
-    await page.selectOption("#yr-select", "2024");
+    await page.selectOption("#year-select", "2024");
     expect(await page.locator(".yr-climbs").count()).toBe(0);
-    await page.selectOption("#yr-select", "2025");
+    await page.selectOption("#year-select", "2025");
   });
 
   test("best-month-per-athlete", async () => {
