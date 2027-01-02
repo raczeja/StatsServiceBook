@@ -4883,8 +4883,13 @@ printf '#!/bin/sh\necho "apk $*" >> "%s/pkg.log"\n' "$_is" > "$_is/stub/apk"
 cat > "$_is/stub/openssl" <<STUB
 #!/bin/sh
 echo "openssl \$*" >> "$_is/openssl.log"
+[ "\$1" != "\$(cat "$_is/openssl.fail" 2>/dev/null)" ] || exit 1
+case " \$* " in
+    *" -checkend "*) [ ! -f "$_is/openssl.expiring" ]; exit ;;
+    *" -text "*) cat "$_is/openssl.san"; exit ;;
+esac
 while [ "\$#" -gt 0 ]; do
-    if [ "\$1" = "-out" ]; then shift; : > "\$1"; fi
+    if [ "\$1" = "-out" ]; then shift; echo "generated \$\$" > "\$1"; fi
     if [ "\$1" = "-extfile" ]; then shift; cp "\$1" "$_is/server.ext"; fi
     shift
 done
@@ -4938,6 +4943,33 @@ assert_eq "$S" "rerun-rc-local-unchanged" "$(cksum < "$_is/root/etc/rc.local")" 
 assert_eq "$S" "rerun-preserves-local-ca-private-key" "$(cksum < "$_is/root/etc/ssl/statsservicebook/ca.key")" "$_ca1"
 assert_eq "$S" "rerun-cron-not-duplicated" "$(grep -c 'strava-\|healthsync-' "$_is/cron.txt")/$(grep -c keep-me "$_is/cron.txt")" "6/1"
 assert_eq "$S" "rerun-keeps-existing-conf" "$(cksum < "$_is/root/etc/strava-my-activities.conf")" "$_my_sum"
+# certificates: failures only warn, interrupted runs heal, the CA is never replaced
+_cd="$_is/root/etc/ssl/statsservicebook"
+_sum() { cksum < "$_cd/$1"; }
+echo "                IP Address:192.168.1.1" > "$_is/openssl.san"
+_sc1="$(_sum server.crt)"; _sk1="$(_sum server.key)"; _cc1="$(_sum ca.crt)"
+_inst
+assert_eq "$S" "cert-valid-not-reissued" "$(_sum server.crt)" "$_sc1"
+: > "$_is/openssl.expiring"; _inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-expiring-reissued-same-key-and-ca" "$_rc/$([ "$(_sum server.crt)" != "$_sc1" ] && echo new)/$([ "$(_sum server.key)$(_sum ca.key)$(_sum ca.crt)" = "$_sk1$_ca1$_cc1" ] && echo kept)" "0/new/kept"
+_sc1="$(_sum server.crt)"; echo "                IP Address:192.168.1.10" > "$_is/openssl.san"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-for-other-address-not-replaced" "$_rc/$([ "$(_sum server.crt)" = "$_sc1" ] && echo kept)/$(grep -c 'WARNING: local HTTPS' "$_is/out.log")" "0/kept/1"
+rm -f "$_is/openssl.expiring" "$_cd/ca.key"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-missing-ca-key-never-replaces-ca" "$_rc/$([ "$(_sum ca.crt)" = "$_cc1" ] && echo kept)/$([ -f "$_cd/ca.key" ] && echo created || echo absent)" "0/kept/absent"
+rm -rf "$_cd"; echo req > "$_is/openssl.fail"
+rm -f "$_is/root/usr/bin/strava-lib.sh"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-failure-does-not-block-install" "$_rc/$([ -f "$_is/root/usr/bin/strava-lib.sh" ] && echo installed)/$(grep -c 'WARNING: local HTTPS' "$_is/out.log")" "0/installed/1"
+assert_eq "$S" "cert-failure-leaves-no-partial-files" "$(ls "$_cd")" ""
+# state left behind by the older installer: a key without its certificate
+: > "$_cd/ca.key"; rm -f "$_is/openssl.fail"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-interrupted-ca-heals" "$_rc/$(for _f in ca.key ca.crt server.key server.crt; do [ -s "$_cd/$_f" ] && printf 'y'; done)/$(grep -c WARNING "$_is/out.log")" "0/yyyy/0"
+rm -f "$_cd/server.crt"; _cc1="$(_sum ca.crt)"
+_inst && _rc=0 || _rc=$?
+assert_eq "$S" "cert-interrupted-server-heals" "$_rc/$([ -s "$_cd/server.crt" ] && echo made)/$([ "$(_sum ca.crt)" = "$_cc1" ] && echo kept)" "0/made/kept"
 # re-install keeps custom times and disabled jobs, and still upgrades old commands
 printf '%s\n' "# strava-leaderboard and friends below" "0 1 * * * echo keep-me" \
     "50 7,11,15,19,23 * * * /usr/bin/strava-leaderboard" "5 6 * * * /usr/bin/strava-cron-guard strava-my-activities" \

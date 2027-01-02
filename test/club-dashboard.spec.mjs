@@ -360,9 +360,10 @@ test.describe("club-monthly-top-three", () => {
     const months = await page.locator(".monthly-table tbody tr").evaluateAll((els) =>
       els.map((el) => el.querySelector("th[scope=row]").textContent),
     );
-    expect(months).toHaveLength(12);
+    // rendered as of 15 July 2026: the running month is listed, future months are not
+    expect(months).toHaveLength(7);
     expect(months[0]).toBe("January 2026");
-    expect(months[11]).toBe("December 2026");
+    expect(months[6]).toBe("July 2026");
   });
 
   test("one-table-has-one-top-three-column-per-club", async () => {
@@ -397,7 +398,9 @@ test.describe("club-monthly-top-three", () => {
     expect(summaryBeforeTable).toBe(true);
     expect(await page.locator("#podium-heading").textContent()).toBe("Podium standings");
     expect(await page.locator("#podium-summary .podium-note").textContent()).toContain("Top 5");
-    expect(await page.locator("#podium-summary .podium-note").textContent()).toContain("across 2026");
+    expect(await page.locator("#podium-summary .podium-note").textContent()).toContain("across 2026 through June (completed months)");
+    // the running month (July) has an activity but earns no points yet
+    expect(await page.locator("#podium-summary").textContent()).not.toContain("Future");
 
     const card = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
     const people = card.locator(".podium-person");
@@ -416,7 +419,7 @@ test.describe("club-monthly-top-three", () => {
   test("podium-summary-shows-start-month-only-for-partial-year", async () => {
     const partialCard = page.locator(".podium-card").filter({ hasText: "Sample Running Club" });
     expect(await partialCard.locator(".podium-coverage").textContent())
-      .toBe("Data available since May 2026 (2 of 12 months)");
+      .toBe("Data available since May 2026 (2 of 6 months)");
     const fullCard = page.locator(".podium-card").filter({ hasText: "Full Coverage Club" });
     expect(await fullCard.locator(".podium-coverage").count()).toBe(0);
   });
@@ -472,6 +475,39 @@ test.describe("club-monthly-top-three", () => {
     expect(await page.locator(".yr-card").filter({ hasText: "Sample Running Club" }).locator(".yr-tile").count()).toBe(2);
     expect(await page.locator(".monthly-table tbody tr").first().locator("th").textContent()).toBe("January 2026");
     expect(await page.locator(".top5-card").filter({ hasText: "Sample Running Club" }).locator(".top5-name").nth(0).textContent()).toBe("Runner One A");
+  });
+
+  test("january-opens-previous-year-and-current-year-has-no-podium-yet", async ({ browser }) => {
+    const p = await browser.newPage();
+    await p.goto(URLS.clubMonthly, { waitUntil: "networkidle" });
+    await p.evaluate(() => {
+      const acts = [];
+      // March 2026 is a gap in an established club, not missing data
+      for (const y of [2025, 2026]) for (let m = 1; m <= 12; m++) {
+        if (y === 2026 && m === 3) continue;
+        acts.push({ date: `${y}-${String(m).padStart(2, "0")}-05`, firstname: "Ann", lastname: "A", distance: 30000, moving_time: 3600, sport_type: "Ride" });
+      }
+      acts.push({ date: "2027-01-01", firstname: "Bob", lastname: "B", distance: 5000, moving_time: 900, sport_type: "Ride" });
+      DATA = { clubs: [{ clubId: "1", club: { name: "Old Club", sport_type: "cycling" }, activities: acts }] };
+      reviewYear = null;
+      render(new Date(2027, 0, 2));
+    });
+    await expect(p.locator("#year-select")).toHaveValue("2026");
+    await expect(p.locator(".monthly-table tbody tr")).toHaveCount(12);
+    await expect(p.locator(".podium-coverage")).toHaveCount(0);
+
+    await p.selectOption("#year-select", "2027");
+    await expect(p.locator("#year-select")).toHaveValue("2027");
+    await expect(p.locator(".monthly-table tbody tr")).toHaveCount(1);
+    await expect(p.locator(".podium-person")).toHaveCount(0);
+    await expect(p.locator(".podium-coverage")).toHaveCount(0);
+    await expect(p.locator("#podium-summary .podium-note")).toContainText("no completed month yet");
+
+    // from February on, the current year is the default
+    await p.evaluate(() => { reviewYear = null; render(new Date(2027, 1, 2)); });
+    await expect(p.locator("#year-select")).toHaveValue("2027");
+    await expect(p.locator(".podium-points")).toHaveText("3 pts");
+    await p.close();
   });
 
   test("monthly-page-links-back-to-leaderboard", async () => {

@@ -51,33 +51,63 @@ else
 fi
 
 # Create a router-local CA and a server certificate for the standard LAN IP.
-# Keep existing keys/certificates: the CA is the trust anchor installed on
-# Android, so silently replacing it would break already-configured devices.
+# HTTPS is optional, so a failure here only warns: it must never block the
+# install or the unattended restore after a sysupgrade.
+# Files are generated under a .new name and renamed when complete, so an
+# interrupted run is simply repeated next time. An existing complete CA is never
+# replaced: it is the trust anchor installed on Android.
 CERT_DIR="$R/etc/ssl/statsservicebook"
-mkdir -p "$CERT_DIR"
-CERT_UMASK="$(umask)"
-umask 077
-if [ ! -f "$CERT_DIR/ca.key" ] && [ ! -f "$CERT_DIR/ca.crt" ]; then
-  echo "==> generating local HTTPS CA"
-  openssl genrsa -out "$CERT_DIR/ca.key" 3072
-  openssl req -x509 -new -sha256 \
-    -key "$CERT_DIR/ca.key" -days 3650 -out "$CERT_DIR/ca.crt" \
-    -subj "/CN=StatsServiceBook Home CA" \
-    -addext "basicConstraints=critical,CA:TRUE" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign"
-elif [ ! -f "$CERT_DIR/ca.key" ] || [ ! -f "$CERT_DIR/ca.crt" ]; then
-  echo "ERROR: incomplete CA in $CERT_DIR; restore both ca.key and ca.crt or resolve it manually" >&2
-  exit 1
-fi
-if [ ! -f "$CERT_DIR/server.key" ] && [ ! -f "$CERT_DIR/server.crt" ]; then
-  echo "==> generating local HTTPS server certificate for 192.168.1.1"
-  openssl genrsa -out "$CERT_DIR/server.key" 3072
-  openssl req -new -key "$CERT_DIR/server.key" -out "$CERT_DIR/server.csr" \
-    -subj "/CN=192.168.1.1"
+CERT_RENEW_SECS=2592000   # reissue the server certificate when < 30 days are left
+# Body is a subshell: umask, trap and exit stay local to it.
+setup_https_certs() (
+  mkdir -p "$CERT_DIR" "$R/tmp" || exit 1
+  umask 077
   EXT_FILE="$R/tmp/statsservicebook-server.ext.$$"
-  mkdir -p "$R/tmp"
-  trap 'rm -f "$EXT_FILE"' 0
-  cat > "$EXT_FILE" <<'CERT_EXT'
+  trap 'rm -f "$EXT_FILE" "$CERT_DIR"/*.new' 0
+  if [ ! -s "$CERT_DIR/ca.crt" ]; then
+    if [ -s "$CERT_DIR/server.crt" ]; then
+      echo "ca.crt is missing but server.crt exists - restore ca.crt in $CERT_DIR" >&2
+      exit 1
+    fi
+    # A lone ca.key is left over from an interrupted run; no device can trust it yet.
+    echo "==> generating local HTTPS CA"
+    openssl genrsa -out "$CERT_DIR/ca.key.new" 3072 || exit 1
+    openssl req -x509 -new -sha256 \
+      -key "$CERT_DIR/ca.key.new" -days 3650 -out "$CERT_DIR/ca.crt.new" \
+      -subj "/CN=StatsServiceBook Home CA" \
+      -addext "basicConstraints=critical,CA:TRUE" \
+      -addext "keyUsage=critical,keyCertSign,cRLSign" || exit 1
+    mv "$CERT_DIR/ca.key.new" "$CERT_DIR/ca.key" || exit 1
+    mv "$CERT_DIR/ca.crt.new" "$CERT_DIR/ca.crt" || exit 1
+  fi
+  chmod 0644 "$CERT_DIR/ca.crt"
+  [ ! -f "$CERT_DIR/ca.key" ] || chmod 0600 "$CERT_DIR/ca.key"
+
+  _renew=0
+  if [ -s "$CERT_DIR/server.key" ] && [ -s "$CERT_DIR/server.crt" ]; then
+    chmod 0600 "$CERT_DIR/server.key"; chmod 0644 "$CERT_DIR/server.crt"
+    openssl x509 -in "$CERT_DIR/server.crt" -noout -checkend "$CERT_RENEW_SECS" >/dev/null && exit 0
+    # Do not overwrite a certificate the user made for another address.
+    if ! openssl x509 -in "$CERT_DIR/server.crt" -noout -text | grep -Eq 'IP Address:192\.168\.1\.1(,|[[:space:]]|$)'; then
+      echo "server.crt expires soon but was not issued for 192.168.1.1 - renew it manually" >&2
+      exit 1
+    fi
+    _renew=1
+  fi
+  if [ ! -s "$CERT_DIR/ca.key" ]; then
+    echo "ca.key is missing - restore it in $CERT_DIR to issue a server certificate" >&2
+    exit 1
+  fi
+  if [ "$_renew" = 1 ]; then
+    echo "==> renewing local HTTPS server certificate for 192.168.1.1"
+    cp "$CERT_DIR/server.key" "$CERT_DIR/server.key.new" || exit 1
+  else
+    echo "==> generating local HTTPS server certificate for 192.168.1.1"
+    openssl genrsa -out "$CERT_DIR/server.key.new" 3072 || exit 1
+  fi
+  openssl req -new -key "$CERT_DIR/server.key.new" -out "$CERT_DIR/server.csr" \
+    -subj "/CN=192.168.1.1" || exit 1
+  cat > "$EXT_FILE" <<'CERT_EXT' || exit 1
 subjectAltName=IP:192.168.1.1
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
@@ -87,14 +117,19 @@ authorityKeyIdentifier=keyid,issuer
 CERT_EXT
   openssl x509 -req -in "$CERT_DIR/server.csr" \
     -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
-    -out "$CERT_DIR/server.crt" -days 365 -sha256 -extfile "$EXT_FILE"
-elif [ ! -f "$CERT_DIR/server.key" ] || [ ! -f "$CERT_DIR/server.crt" ]; then
-  echo "ERROR: incomplete server certificate in $CERT_DIR; restore both server.key and server.crt or resolve it manually" >&2
-  exit 1
+    -out "$CERT_DIR/server.crt.new" -days 365 -sha256 -extfile "$EXT_FILE" || exit 1
+  chmod 0644 "$CERT_DIR/server.crt.new"
+  mv "$CERT_DIR/server.key.new" "$CERT_DIR/server.key" || exit 1
+  mv "$CERT_DIR/server.crt.new" "$CERT_DIR/server.crt" || exit 1
+  # uhttpd reads the certificate at start, so restart it if it uses this one.
+  if [ "$_renew" = 1 ] && [ "$(uci -q get uhttpd.main.cert)" = /etc/ssl/statsservicebook/server.crt ]; then
+    echo "==> restarting uhttpd to load the renewed certificate"
+    "$R/etc/init.d/uhttpd" restart || exit 1
+  fi
+)
+if ! setup_https_certs; then
+  echo "WARNING: local HTTPS certificates were not set up (see above) - continuing; HTTPS is optional" >&2
 fi
-chmod 0600 "$CERT_DIR/ca.key" "$CERT_DIR/server.key"
-chmod 0644 "$CERT_DIR/ca.crt" "$CERT_DIR/server.crt"
-umask "$CERT_UMASK"
 
 echo "==> installing $BIN"
 cp "$SRC_DIR/strava-leaderboard.sh" "$R$BIN"
