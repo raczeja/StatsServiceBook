@@ -1,3 +1,4 @@
+import http from "node:http";
 import { test, expect } from "./coverage-fixture.mjs";
 import { URLS, BASE } from "./test-urls.mjs";
 
@@ -168,7 +169,9 @@ test.describe("offline mode", () => {
           return route.fulfill({ status: 200, headers: { etag, "content-length": "1" }, body: "" });
         }
         gets++;
-        return route.continue();
+        // GET and HEAD must carry the same signature, as on a real server.
+        const res = await route.fetch();
+        return route.fulfill({ response: res, headers: { ...res.headers(), etag } });
       });
       await page.goto(URLS[url]);
       await expect.poll(() => heads, { timeout: 10000 }).toBeGreaterThanOrEqual(1); // baseline
@@ -188,10 +191,12 @@ test.describe("offline mode", () => {
 
   test("dashboard keeps its sport filter across an auto-refresh", async ({ page }) => {
     let etag = "v1";
-    await page.route("**/activities.json", (route) =>
-      route.request().method() === "HEAD"
-        ? route.fulfill({ status: 200, headers: { etag, "content-length": "1" }, body: "" })
-        : route.continue());
+    await page.route("**/activities.json", async (route) => {
+      if (route.request().method() === "HEAD")
+        return route.fulfill({ status: 200, headers: { etag, "content-length": "1" }, body: "" });
+      const res = await route.fetch();
+      return route.fulfill({ response: res, headers: { ...res.headers(), etag } });
+    });
     await page.goto(URLS.dash);
     await expect(page.locator("#board tbody tr").first()).toBeVisible();
     const opts = await page.locator("#sport option").evaluateAll((o) => o.map((x) => x.value));
@@ -212,5 +217,153 @@ test.describe("offline mode", () => {
     await expect(page.locator("body")).not.toBeEmpty();
     await expect(page.locator("#offline-bar")).toBeVisible();
     await context.setOffline(false);
+  });
+});
+
+// A proxy in front of the test server plays the router: it can answer slowly (phone that
+// has just woken up), and serve rewritten files. page.route() cannot do this, because it
+// does not see what the service worker itself requests.
+async function startRouter() {
+  const target = new URL(BASE);
+  const st = { delay: 0, version: "v1", edit: {}, log: [] };
+  const server = http.createServer((req, res) => {
+    const path = req.url.split("?")[0];
+    st.log.push(req.method + " " + path);
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c)).on("end", () => {
+      const headers = { ...req.headers, host: target.host };
+      for (const h of ["if-none-match", "if-modified-since", "accept-encoding"]) delete headers[h];
+      const up = http.request(
+        { host: target.hostname, port: target.port, path: req.url, method: req.method, headers },
+        (r) => {
+          const body = [];
+          r.on("data", (c) => body.push(c)).on("end", () => {
+            let out = Buffer.concat(body);
+            const h = { ...r.headers };
+            delete h["content-length"];
+            delete h["transfer-encoding"];
+            delete h["last-modified"];
+            const edit = st.edit[path];
+            if (edit && req.method === "GET") out = Buffer.from(edit(out.toString()));
+            if (/\.json$/.test(path)) h.etag = '"' + st.version + '"';
+            // HEAD stays fast: this is the case where the page is old but the check is not.
+            setTimeout(() => { res.writeHead(r.statusCode, h); res.end(out); }, req.method === "GET" ? st.delay : 0);
+          });
+        },
+      );
+      up.on("error", () => res.destroy());
+      up.end(Buffer.concat(chunks));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  st.origin = "http://localhost:" + server.address().port;
+  st.close = () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); };
+  return st;
+}
+const rename = (name) => (t) => {
+  const d = JSON.parse(t);
+  d.activities.forEach((a) => { a.name = name; });
+  return JSON.stringify(d);
+};
+
+test.describe("updates in the installed app", () => {
+  let router;
+  test.beforeEach(async () => { router = await startRouter(); });
+  test.afterEach(async () => { await router.close(); });
+
+  test("a page drawn from the cache after a slow start is replaced by the new data", async ({ page }) => {
+    await primed(page, router.origin + "/strava/me/");
+    await expect(page.locator("#board tbody tr").first()).toBeVisible();
+    router.version = "v2";
+    router.edit["/strava/me/activities.json"] = rename("Synced overnight");
+    router.delay = 2500; // longer than the worker's 1.5 s: the old copy is shown first
+    await page.reload();
+    await expect(page.locator("#board tbody tr").first()).toBeVisible();
+    await expect(page.locator("#board")).not.toContainText("Synced overnight");
+    await expect(page.locator("#board")).toContainText("Synced overnight", { timeout: 15000 });
+  });
+
+  test("new page code is picked up although the old page was served first", async ({ page }) => {
+    await primed(page, router.origin + "/strava/me/");
+    router.edit["/strava/me/"] = (t) => t.replace("</body>", '<i id="new-release">x</i></body>');
+    router.delay = 2500;
+    await page.reload();
+    await expect(page.locator("#new-release")).toHaveCount(0);
+    router.delay = 0;
+    await expect(page.locator("#new-release")).toHaveCount(1, { timeout: 15000 });
+  });
+
+  test("a sync seen on one page renews the saved copies of the others", async ({ page }) => {
+    await primed(page, router.origin + "/strava/me/");
+    await page.waitForTimeout(4000); // first check done
+    router.version = "v2";
+    router.log.length = 0;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    for (const f of ["stats.html", "year.html", "bike.html", "activity.html", "heatmap.json"])
+      await expect.poll(() => router.log.includes("GET /strava/me/" + f), { timeout: 15000 }).toBe(true);
+  });
+
+  test("offline activity page uses the newest saved code, not the one from installation", async ({ page }) => {
+    await primed(page, router.origin + "/strava/me/activity.html?id=18784255013");
+    router.edit["/strava/me/activity.html"] = (t) => t.replace("</body>", '<i id="new-release">x</i></body>');
+    await page.reload();
+    await expect(page.locator("#new-release")).toHaveCount(1);
+    await page.waitForTimeout(500);
+    await page.context().setOffline(true);
+    await page.goto(router.origin + "/strava/me/activity.html?id=3");
+    await expect(page.locator("#new-release")).toHaveCount(1);
+    await page.context().setOffline(false);
+  });
+});
+
+test.describe("auto-refresh on pages that are reloaded", () => {
+  test.use({ serviceWorkers: "block" });
+  let router;
+  test.beforeEach(async () => { router = await startRouter(); });
+  test.afterEach(async () => { await router.close(); });
+  const loads = (p) => router.log.filter((l) => l === "GET /strava/me/" + p).length;
+
+  for (const p of ["activity.html?id=18784255013", "bike.html", "data-quality.html"]) {
+    test(p.split("?")[0] + " reloads once after a sync", async ({ page }) => {
+      await page.goto(router.origin + "/strava/me/" + p);
+      await page.waitForTimeout(3500);
+      const file = p.split("?")[0];
+      expect(loads(file)).toBe(1); // nothing changed: no reload
+      router.version = "v2";
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect.poll(() => loads(file), { timeout: 10000 }).toBe(2);
+      await expect(page.locator("#data-toast")).toHaveText("Data updated");
+      await page.waitForTimeout(3500);
+      expect(loads(file)).toBe(2); // and no reload loop
+    });
+  }
+
+  test("bike page is not reloaded while a dialog is open", async ({ page }) => {
+    await page.goto(router.origin + "/strava/me/bike.html");
+    await page.waitForTimeout(3500);
+    await page.locator(".tab.add").click();
+    await expect(page.locator("#ovl")).toBeVisible();
+    await page.locator("#b-name").fill("Half-typed name");
+    await page.waitForTimeout(10500); // past the "recently touched" grace period
+    router.version = "v2";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(3000);
+    expect(loads("bike.html")).toBe(1);
+    await expect(page.locator("#b-name")).toHaveValue("Half-typed name");
+  });
+
+  test("heatmap redraws in place and keeps its period filter", async ({ page }) => {
+    await page.goto(router.origin + "/strava/me/heatmap.html");
+    await expect(page.locator("#count")).toContainText("activit");
+    await page.selectOption("#period", "all");
+    await page.waitForTimeout(3000);
+    router.version = "v2";
+    router.edit["/strava/me/heatmap.json"] = (t) => JSON.stringify(JSON.parse(t).concat(JSON.parse(t)));
+    const before = await page.locator("#count").textContent();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.locator("#data-toast")).toHaveText("Data updated");
+    expect(await page.locator("#count").textContent()).not.toBe(before);
+    await expect(page.locator("#period")).toHaveValue("all");
+    expect(loads("heatmap.html")).toBe(1);
   });
 });

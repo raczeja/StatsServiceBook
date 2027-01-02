@@ -486,7 +486,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:.3rem 
 #discard-btn{background:none;border:1px solid var(--border);color:var(--text);padding:.35rem .8rem;border-radius:.3rem;cursor:pointer}
 @media(max-width:650px){.row{grid-template-columns:1fr}.ctl{grid-column:1;grid-row:auto}h1{font-size:1.35rem}}
 </style>
-<script>window.OFFLINE_CFG={rw:"#save-btn,.sync-btn,.unset-btn,.reveal-btn,.apply-btn"};</script>
+<script>window.OFFLINE_CFG={rw:"#save-btn,.sync-btn,.unset-btn,.reveal-btn,.apply-btn",noReload:true};</script>
 <script src="offline.js"></script>
 </head>
 <body>

@@ -133,7 +133,7 @@ details.cost-yr[open] summary::before{content:"▾ "}
 .sec-order-reset:hover{color:var(--accent);border-color:var(--accent)}
 @media(pointer:coarse){.sec-handle,.sec-order-reset{display:none}.sec-order-reset.sort-active{display:block}}
 </style>
-<script>window.OFFLINE_CFG={rw:".btn,.tab.add",keep:"[onclick*='closeModal'],[onclick*='selectBike'],[data-queue-bike]"};</script>
+<script>window.OFFLINE_CFG={rw:".btn,.tab.add",keep:"[onclick*='closeModal'],[onclick*='selectBike'],[data-queue-bike]",busy:function(){return window.bikePageBusy?window.bikePageBusy():false;}};</script>
 <script src="offline.js"></script>
 </head>
 <body>
@@ -181,6 +181,11 @@ var GEARS = {};     // gear_id -> { name }
 var DEFGEAR = "";   // default gear for untagged rides (most recently used bike)
 var MODEL = { version: 1, bikes: [], inventory: [], partNames: [], vendors: [] };
 var selBike = null; // selected bike id
+// offline.js reloads this page after a sync, but never during an edit or a save.
+// The selected bike survives that reload.
+window.bikePageBusy = function(){ return SAVING || document.getElementById("ovl").style.display === "block"; };
+window.onBeforeDataReload = function(){ try{ sessionStorage.setItem("bikeReloadSel", selBike||""); }catch(e){} };
+try{ selBike = sessionStorage.getItem("bikeReloadSel") || null; sessionStorage.removeItem("bikeReloadSel"); }catch(e){}
 var SAVING  = false;
 
 // ---- helpers --------------------------------------------------------------

@@ -142,7 +142,8 @@ A router-native activity stats and bike service tracker for OpenWrt. A single PO
 
 **Auto-refresh after a sync**
 
-- The My Activities dashboard, Stats and the club leaderboard check `activities.json` with a lightweight `HEAD` request every 60 s while the tab is visible (and when you return to the tab). When a sync has rewritten it, the page reloads its data in place and shows a short "Data updated" toast — your year / month / sport selection is kept. No daemon or extra files; the bike page is deliberately excluded so unsaved edits are never lost
+- Every page checks the data files it was drawn from with a lightweight `HEAD` request shortly after loading, every 60 s while visible, and whenever you return to the tab or reopen the installed app. When a sync has rewritten them, the page updates itself and shows a short "Data updated" toast. My Activities, Stats, Year in review, Heatmap and the club pages redraw in place and keep your filters; activity detail, bike service and data quality reload, but never while you are using the page, have a dialog open, or a save or sync is running. Settings is never refreshed automatically
+- In the installed app (HTTPS) one detected sync also renews the saved offline copies of all the other pages, and new page versions are picked up after an upgrade
 
 **Offline access** _(requires HTTPS or `localhost`)_
 

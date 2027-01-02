@@ -126,7 +126,7 @@ h2{font-size:1.1rem;margin:1rem 0 .5rem}.table-wrap{overflow-x:auto;border:1px s
 #send-email-status.ok{color:var(--good)}#send-email-status.err{color:var(--bad)}
 #email-to-override.invalid{border-color:var(--bad)!important;outline:none}
 </style>
-<script>window.OFFLINE_CFG={rw:".sync-btn"};</script>
+<script>window.OFFLINE_CFG={rw:".sync-btn",busy:function(){return !!document.querySelector(".sync-btn:disabled");}};</script>
 <script src="offline.js"></script>
 </head>
 <body>
