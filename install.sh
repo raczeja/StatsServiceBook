@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installer for StravaStats-OpenWrt. Run on the router as root:
-#   scp -r openwrt root@<router-ip>:/tmp/strava && ssh root@<router-ip>
-#   sh /tmp/strava/install.sh
+#   ssh root@<router-ip> mkdir -p /tmp/strava
+#   scp *.sh config*.example root@<router-ip>:/tmp/strava/   (not the whole repo: .git fills /tmp)
+#   ssh root@<router-ip> sh /tmp/strava/install.sh
 set -eu
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"

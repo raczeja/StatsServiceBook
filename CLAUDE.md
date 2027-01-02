@@ -124,8 +124,10 @@ ssh root@192.168.1.1 "STRAVA_WEEKLY_TEST_MONTH=2026-08 /usr/bin/strava-email-wee
 Full reinstall (first time or after `install.sh` changes):
 
 ```sh
-scp -r . root@192.168.1.1:/tmp/strava && ssh root@192.168.1.1 sh /tmp/strava/install.sh
+ssh root@192.168.1.1 mkdir -p /tmp/strava && scp *.sh config*.example root@192.168.1.1:/tmp/strava/ && ssh root@192.168.1.1 "sh /tmp/strava/install.sh && rm -rf /tmp/strava"
 ```
+
+Do **not** use `scp -r .`: it also copies `.git` (hundreds of MB), which fills the router's RAM-backed `/tmp`, truncates the scripts and makes every sync fail. `install.sh` only needs the `*.sh` and `config*.example` files.
 
 ### After a router sysupgrade
 
@@ -138,8 +140,9 @@ OpenWrt `sysupgrade` wipes `/usr/bin/`, `/usr/lib/`, and installed packages — 
    ```
 2. **Re-deploy all scripts** (full reinstall from the repo):
    ```powershell
-   scp -r . root@192.168.1.1:/tmp/strava
-   ssh root@192.168.1.1 sh /tmp/strava/install.sh
+   ssh root@192.168.1.1 mkdir -p /tmp/strava
+   scp *.sh config*.example root@192.168.1.1:/tmp/strava/
+   ssh root@192.168.1.1 "sh /tmp/strava/install.sh && rm -rf /tmp/strava"
    ```
    `install.sh` is idempotent and will not touch existing configs in `/etc/`.
 3. **Verify state is intact** — persistent state lives under `STRAVA_STATE_DIR` (default `/usr/lib/strava-leaderboard`). If that path is on the overlay (it is on a standard OpenWrt setup), it survives sysupgrade and no data migration is needed. Confirm with:
