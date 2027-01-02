@@ -223,9 +223,12 @@ Edit all three config files from the browser. Secrets are masked (👁 to reveal
 **1. Install on the router** (run from the repo root on your PC):
 
 ```powershell
-scp -r . root@192.168.1.1:/tmp/strava
+ssh root@192.168.1.1 mkdir -p /tmp/strava
+scp *.sh config*.example root@192.168.1.1:/tmp/strava/
 ssh root@192.168.1.1 sh /tmp/strava/install.sh
 ```
+
+Copy only these files, not the whole folder (`scp -r .`): the `.git` directory can fill the router's small RAM-backed `/tmp` and leave cut-off scripts behind.
 
 **2. Configure — no file editing needed.** `install.sh` creates the config files and writes the Settings page, so everything (credentials, data source, clubs, paths, email/SMTP, bike defaults) can be set in the browser: open `http://<router-ip>/strava/me/settings.html`, fill in the source(s) you use (untick the ones you don't — e.g. HealthSync — to hide them) and save. Required setup groups start expanded; optional groups are collapsed, and searching opens matching groups. Every option in the config templates appears there automatically. Only the one-time credential *acquisition* happens outside the router (Strava API app / refresh token, browser session cookie, or Google OAuth — see the data-source guides linked above); you paste the results into the page. Editing by hand still works (choose one data source):
 
