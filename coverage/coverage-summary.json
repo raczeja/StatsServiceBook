@@ -1,0 +1,65 @@
+{
+  "metric": "statement coverage across Playwright functional tests",
+  "overallPercent": 93.77,
+  "coveredStatements": 9321,
+  "totalStatements": 9940,
+  "pages": [
+    {
+      "label": "club",
+      "url": "http://localhost:8080/strava/index.html",
+      "percent": 98.99,
+      "coveredStatements": 784,
+      "totalStatements": 792
+    },
+    {
+      "label": "dashboard",
+      "url": "http://localhost:8080/strava/me/index.html",
+      "percent": 96.4,
+      "coveredStatements": 938,
+      "totalStatements": 973
+    },
+    {
+      "label": "stats",
+      "url": "http://localhost:8080/strava/me/stats.html",
+      "percent": 98.17,
+      "coveredStatements": 1557,
+      "totalStatements": 1586
+    },
+    {
+      "label": "year",
+      "url": "http://localhost:8080/strava/me/year.html",
+      "percent": 98.45,
+      "coveredStatements": 697,
+      "totalStatements": 708
+    },
+    {
+      "label": "heatmap",
+      "url": "http://localhost:8080/strava/me/heatmap.html",
+      "percent": 73.38,
+      "coveredStatements": 397,
+      "totalStatements": 541
+    },
+    {
+      "label": "data-quality",
+      "url": "http://localhost:8080/strava/me/data-quality.html",
+      "percent": 95.74,
+      "coveredStatements": 786,
+      "totalStatements": 821
+    },
+    {
+      "label": "activity-detail",
+      "url": "http://localhost:8080/strava/me/activity.html",
+      "percent": 92.94,
+      "coveredStatements": 2317,
+      "totalStatements": 2493
+    },
+    {
+      "label": "bike-service",
+      "url": "http://localhost:8080/strava/me/bike.html",
+      "percent": 91.07,
+      "coveredStatements": 1845,
+      "totalStatements": 2026
+    }
+  ],
+  "generatedAt": "2027-01-02T15:35:03.413Z"
+}
